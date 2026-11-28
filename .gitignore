@@ -1,0 +1,8 @@
+.nuxt/
+.output/
+node_modules/
+.yarn-cache/
+.yarn-global/
+.corepack/
+.localappdata/
+coverage/

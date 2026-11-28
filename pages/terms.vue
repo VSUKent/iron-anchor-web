@@ -1,0 +1,9 @@
+<template>
+  <LegalDocument title="Terms of Use" intro="These draft terms describe the intended Landsome website and planned local land marketplace. The website currently provides product information and contact links; marketplace functions are not connected here.">
+    <section><h2>About Landsome</h2><p>Landsome is the product name for Iron Anchor, a project intended to help people discover land for sale or rent in Baybay City. The business logic describes a listing directory with search, inquiries, user listings, reports, and moderator review. Availability of those features depends on implementation and service launch.</p></section>
+    <section><h2>Use of the website</h2><p>Use the website lawfully and do not interfere with its operation, attempt unauthorized access, or submit unlawful or misleading material through any feature that may later be introduced. Contact links are provided for correspondence; they are not a transaction or brokerage service.</p></section>
+    <section><h2>Listings and verification</h2><p>The specifications describe user-submitted property information and moderator review of supporting documents. A verification status is a platform moderation signal only. It is not a title search, legal opinion, survey, guarantee of ownership, or guarantee that a transaction is safe. Users should independently verify property details and obtain qualified professional advice before a transaction.</p></section>
+    <section><h2>Availability and changes</h2><p>The project is under development. Features, content, and availability may change. No service level, transaction completion, or uninterrupted availability is promised by this draft. These terms should be reviewed by Philippine counsel before being treated as binding launch terms.</p></section>
+    <section><h2>Contact</h2><p>Questions may be sent to <a href="mailto:ironanchor.team@gmail.com">ironanchor.team@gmail.com</a>.</p></section>
+  </LegalDocument>
+</template>
