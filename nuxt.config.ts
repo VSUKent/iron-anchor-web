@@ -9,6 +9,12 @@ export default defineNuxtConfig({
       htmlAttrs: { lang: 'en' },
     },
   },
+  runtimeConfig: {
+    codeNameApiBase: process.env.CODE_NAME_API_BASE || '',
+    codeNameWebProxyKey: process.env.CODE_NAME_WEB_PROXY_KEY || '',
+    codeNameApiProxyKey: process.env.CODE_NAME_API_PROXY_KEY || '',
+    vercelEnv: process.env.VERCEL_ENV || '',
+  },
   routeRules: {
     '/': { prerender: true },
     '/privacy': { prerender: true },
