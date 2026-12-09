@@ -34,8 +34,6 @@ The Nuxt 3 application contains the Landsome regulatory pages and a server API p
 - `CODE_NAME_API_PROXY_KEY`
 - `VERCEL_ENV`
 
-`VERCEL_ENV` is consumed by runtime configuration but is absent from `.env.example`.
-
 ## Existing tests
 
 - `tests/proxy-key.test.ts`
