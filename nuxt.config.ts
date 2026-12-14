@@ -5,7 +5,18 @@ export default defineNuxtConfig({
   app: {
     head: {
       title: 'Landsome | Land opportunities in Baybay City',
-      meta: [{ name: 'description', content: 'Landsome brings local land opportunities in Baybay City into one searchable place.' }],
+      meta: [
+        { name: 'description', content: 'Landsome brings local land opportunities in Baybay City into one searchable place.' },
+        { property: 'og:title', content: 'Landsome | Land opportunities in Baybay City' },
+        { property: 'og:description', content: 'Find your ground in Baybay. Discover trusted land for sale and rent across Baybay City.' },
+        { property: 'og:image', content: '/og-image-1200x630.png' },
+        { name: 'theme-color', content: '#135d4b' },
+      ],
+      link: [
+        { rel: 'icon', type: 'image/svg+xml', href: '/favicon.svg' },
+        { rel: 'icon', type: 'image/x-icon', href: '/favicon.ico' },
+        { rel: 'apple-touch-icon', sizes: '180x180', href: '/apple-touch-icon-180.png' },
+      ],
       htmlAttrs: { lang: 'en' },
     },
   },

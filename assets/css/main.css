@@ -13,7 +13,7 @@ button.secondary, .button.secondary { background: var(--color-brand-wash); color
 .site-header { border-bottom: 1px solid var(--color-line); background: var(--color-paper); }
 .nav { min-height: 4.75rem; display: flex; align-items: center; }
 .brand { display: inline-flex; gap: .7rem; align-items: center; color: var(--color-ink); text-decoration: none; font-weight: 800; font-size: 1.1rem; letter-spacing: -.02em; }
-.brand-mark { width: 2.4rem; height: 2.4rem; display: grid; place-items: center; border-radius: 50%; color: var(--color-white); background: var(--color-brand); }
+.brand-lockup { display: block; height: 2.35rem; width: auto; }
 main { flex: 1; }
 .hero { background: var(--color-sand); padding: clamp(4rem, 9vw, 8rem) 0; }
 .hero-copy { max-width: 48rem; }
