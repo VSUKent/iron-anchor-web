@@ -5,6 +5,8 @@ const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_y4MYLE1R3-jewaZUvY1ADg_GtHnLpQk
 const accessToken = ref('')
 const newPassword = ref('')
 const confirmPassword = ref('')
+const showNewPassword = ref(false)
+const showConfirmPassword = ref(false)
 const isSubmitting = ref(false)
 const errorMessage = ref('')
 const successMessage = ref('')
@@ -55,7 +57,8 @@ async function submitNewPassword() {
     })
     const payload = await response.json().catch(() => ({}))
     if (!response.ok) {
-      errorMessage.value = payload.msg || payload.error_description || payload.message || 'Could not update password. Try requesting a fresh link.'
+      errorMessage.value =
+        payload.msg || payload.error_description || payload.message || 'Could not update password. Try requesting a fresh link.'
     } else {
       successMessage.value = 'Your Landsome password has been updated. Return to the Android app and log in with your new password.'
       newPassword.value = ''
@@ -71,41 +74,89 @@ async function submitNewPassword() {
 </script>
 
 <template>
-  <section class="container legal">
-    <h1>Reset your Landsome password</h1>
-    <p class="lead">Enter a new password for your Landsome account.</p>
+  <main class="container auth-shell">
+    <section class="auth-card">
+      <div style="display: grid; gap: 0.75rem;">
+        <span :class="['auth-status-icon', successMessage ? 'brand' : errorMessage && !accessToken ? 'danger' : 'brand']">
+          <AppIcon :name="successMessage ? 'check-circle' : 'lock'" :size="22" />
+        </span>
+        <div>
+          <h1 style="font-size: 1.55rem;">Reset your password</h1>
+          <p class="small" style="margin-top: 0.3rem;">
+            Choose a new password for your Landsome account (at least 6 characters).
+          </p>
+        </div>
+      </div>
 
-    <div class="card" style="max-width: 30rem; margin-top: 1.5rem;">
-      <p v-if="successMessage" class="legal-note">{{ successMessage }}</p>
-      <p v-if="errorMessage" style="color: var(--color-danger); margin-bottom: 1rem;">{{ errorMessage }}</p>
+      <div v-if="successMessage" class="alert alert-success">
+        <AppIcon class="alert-icon" name="check-circle" :size="18" />
+        <span>{{ successMessage }}</span>
+      </div>
 
-      <form v-if="!successMessage" @submit.prevent="submitNewPassword" style="display: grid; gap: 1rem;">
-        <label style="display: grid; gap: 0.35rem;">
-          <span>New password</span>
-          <input
-            v-model="newPassword"
-            type="password"
-            minlength="6"
-            required
-            autocomplete="new-password"
-            style="padding: 0.7rem 0.9rem; border: 1px solid var(--color-line); border-radius: var(--radius-sm);"
-          />
+      <div v-if="errorMessage" class="alert alert-danger">
+        <AppIcon class="alert-icon" name="alert-triangle" :size="18" />
+        <span>{{ errorMessage }}</span>
+      </div>
+
+      <form v-if="!successMessage" style="display: grid; gap: 1rem;" @submit.prevent="submitNewPassword">
+        <label class="field">
+          <span class="field-label">New password</span>
+          <div class="input-wrap">
+            <span class="input-leading"><AppIcon name="lock" :size="16" /></span>
+            <input
+              v-model="newPassword"
+              class="input has-leading has-trailing"
+              :type="showNewPassword ? 'text' : 'password'"
+              minlength="6"
+              required
+              autocomplete="new-password"
+              placeholder="Enter new password"
+            />
+            <button
+              class="input-trailing-btn"
+              type="button"
+              :aria-label="showNewPassword ? 'Hide password' : 'Show password'"
+              @click="showNewPassword = !showNewPassword"
+            >
+              <AppIcon :name="showNewPassword ? 'eye-off' : 'eye'" :size="16" />
+            </button>
+          </div>
         </label>
-        <label style="display: grid; gap: 0.35rem;">
-          <span>Confirm new password</span>
-          <input
-            v-model="confirmPassword"
-            type="password"
-            minlength="6"
-            required
-            autocomplete="new-password"
-            style="padding: 0.7rem 0.9rem; border: 1px solid var(--color-line); border-radius: var(--radius-sm);"
-          />
+
+        <label class="field">
+          <span class="field-label">Confirm new password</span>
+          <div class="input-wrap">
+            <span class="input-leading"><AppIcon name="lock" :size="16" /></span>
+            <input
+              v-model="confirmPassword"
+              class="input has-leading has-trailing"
+              :type="showConfirmPassword ? 'text' : 'password'"
+              minlength="6"
+              required
+              autocomplete="new-password"
+              placeholder="Re-enter new password"
+            />
+            <button
+              class="input-trailing-btn"
+              type="button"
+              :aria-label="showConfirmPassword ? 'Hide password' : 'Show password'"
+              @click="showConfirmPassword = !showConfirmPassword"
+            >
+              <AppIcon :name="showConfirmPassword ? 'eye-off' : 'eye'" :size="16" />
+            </button>
+          </div>
         </label>
-        <button type="submit" :disabled="isSubmitting || !accessToken">
-          {{ isSubmitting ? 'Updating password...' : 'Update password' }}
+
+        <button class="btn btn-primary btn-full" type="submit" :disabled="isSubmitting || !accessToken">
+          <AppIcon v-if="isSubmitting" class="spin" name="refresh" :size="16" />
+          <span>{{ isSubmitting ? 'Updating password...' : 'Update password' }}</span>
         </button>
       </form>
-    </div>
-  </section>
+
+      <NuxtLink v-else to="/" class="btn btn-secondary btn-full">
+        <span>Back to Landsome home</span>
+        <AppIcon name="arrow-right" :size="15" />
+      </NuxtLink>
+    </section>
+  </main>
 </template>

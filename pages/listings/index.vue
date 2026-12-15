@@ -1,20 +1,44 @@
 <script setup lang="ts">
 import type { Listing, ListingFilters } from '~/utils/listings'
 
-useHead({ title: 'Browse land | Landsome' })
+useHead({ title: 'Browse Land | Landsome' })
+
 const { get } = useLandsomeApi()
 const catalog = useCatalog()
 const compare = useCompareSelection()
 
-const blank = (): ListingFilters => ({ q: '', barangay_uuid: '', land_type_uuid: '', transaction_type: '', min_price: '', max_price: '', min_area: '', max_area: '' })
+const blank = (): ListingFilters => ({
+  q: '',
+  barangay_uuid: '',
+  land_type_uuid: '',
+  transaction_type: '',
+  min_price: '',
+  max_price: '',
+  min_area: '',
+  max_area: '',
+})
+
 const form = reactive<ListingFilters>(blank())
 const applied = ref<ListingFilters>(blank())
+const showAdvanced = ref(false)
 const page = ref(1)
 const listings = ref<Listing[]>([])
 const loading = ref(true)
 const error = ref('')
+
 const hasNext = computed(() => listings.value.length === PAGE_SIZE)
 const priceError = computed(() => priceRangeError(form.min_price, form.max_price))
+const areaError = computed(() => areaRangeError(form.min_area, form.max_area))
+const validationError = computed(() => priceError.value || areaError.value)
+
+const advancedFilterCount = computed(() => {
+  return [form.min_price, form.max_price, form.min_area, form.max_area].filter((v) => String(v ?? '').trim() !== '')
+    .length
+})
+
+const hasActiveFilters = computed(() => {
+  return Object.values(applied.value).some((v) => String(v ?? '').trim() !== '')
+})
 
 async function fetchPage() {
   loading.value = true
@@ -28,16 +52,25 @@ async function fetchPage() {
     loading.value = false
   }
 }
+
 function search() {
-  if (priceError.value) return
+  if (validationError.value) return
   applied.value = { ...form }
   page.value = 1
   fetchPage()
 }
-function reset() {
-  Object.assign(form, blank())
+
+function setTransaction(type: '' | 'sale' | 'rent') {
+  form.transaction_type = type
   search()
 }
+
+function reset() {
+  Object.assign(form, blank())
+  showAdvanced.value = false
+  search()
+}
+
 function go(delta: number) {
   page.value = Math.max(1, page.value + delta)
   fetchPage()
@@ -51,60 +84,248 @@ onMounted(async () => {
 </script>
 
 <template>
-  <main class="container browse">
-    <header class="browse-head">
-      <h1>Browse land in Baybay City</h1>
-      <p class="lead">Search active listings by barangay, land type, price and size.</p>
-    </header>
+  <main class="browse-page">
+    <section class="browse-hero">
+      <div class="container browse-hero-inner">
+        <div class="browse-hero-copy">
+          <span class="eyebrow-pill">
+            <span class="eyebrow-dot" />
+            Baybay City, Leyte · Public Marketplace
+          </span>
+          <h1>
+            Browse <span class="editorial-accent">land</span> across Baybay City.
+          </h1>
+          <p class="lead">
+            Explore active lots and farmland for sale or rent across all 92 barangays. Filter by location, land type,
+            price, and lot size — or select up to {{ MAX_COMPARE }} parcels to compare side by side.
+          </p>
+        </div>
 
-    <form class="filters card" @submit.prevent="search">
-      <label class="field wide">Search title<input v-model="form.q" type="search" placeholder="e.g. coconut, lot, farm" /></label>
-      <label class="field">Barangay
-        <select v-model="form.barangay_uuid"><option value="">All barangays</option>
-          <option v-for="b in catalog.barangays.value" :key="b.barangay_uuid" :value="b.barangay_uuid">{{ b.name }}</option></select>
-      </label>
-      <label class="field">Land type
-        <select v-model="form.land_type_uuid"><option value="">All types</option>
-          <option v-for="t in catalog.landTypes.value" :key="t.land_type_uuid" :value="t.land_type_uuid">{{ t.name }}</option></select>
-      </label>
-      <label class="field">Sale or rent
-        <select v-model="form.transaction_type"><option value="">Sale or rent</option><option value="sale">For sale</option><option value="rent">For rent</option></select>
-      </label>
-      <label class="field">Min price (₱)<input v-model="form.min_price" type="number" min="0" inputmode="decimal" /></label>
-      <label class="field">Max price (₱)<input v-model="form.max_price" type="number" min="0" inputmode="decimal" /></label>
-      <label class="field">Min area<input v-model="form.min_area" type="number" min="0" inputmode="decimal" /></label>
-      <label class="field">Max area<input v-model="form.max_area" type="number" min="0" inputmode="decimal" /></label>
-      <p v-if="priceError" class="form-error wide" role="alert">{{ priceError }}</p>
-      <div class="filter-actions wide">
-        <button type="submit" :disabled="!!priceError">Search</button>
-        <button type="button" class="secondary" @click="reset">Clear</button>
+        <div v-if="!loading && !error" class="browse-summary-chip tabular">
+          <strong>{{ listings.length }}</strong>
+          <span>{{ listings.length === 1 ? 'listing on this page' : 'listings on this page' }}</span>
+        </div>
       </div>
-    </form>
+    </section>
 
-    <p v-if="loading" class="state" role="status">Loading listings…</p>
-    <div v-else-if="error" class="state card" role="alert">
-      <p>{{ error }}</p><button type="button" @click="fetchPage">Try again</button>
-    </div>
-    <p v-else-if="!listings.length" class="state">{{ page > 1 ? 'No more listings.' : 'No listings match these filters yet.' }}</p>
-    <div v-else class="listing-grid">
-      <ListingCard
-        v-for="l in listings" :key="l.listing_uuid" :listing="l"
-        :barangay="catalog.barangayName(l.barangay_uuid)" :land-type="catalog.landTypeName(l.land_type_uuid)"
-        :selected="compare.has(l.listing_uuid)" :compare-full="compare.ids.value.length >= MAX_COMPARE"
-        @toggle-compare="compare.toggle"
-      />
-    </div>
+    <section class="container browse-content">
+      <form class="browse-filter-card" @submit.prevent="search">
+        <div class="browse-filter-top">
+          <div class="input-wrap browse-search-wrap">
+            <span class="input-leading">
+              <AppIcon name="search" :size="16" />
+            </span>
+            <input
+              v-model="form.q"
+              type="search"
+              class="input has-leading"
+              placeholder="Search titles, e.g. coconut, residential, commercial..."
+              aria-label="Search listing titles"
+            />
+          </div>
 
-    <nav v-if="!loading && !error && (page > 1 || hasNext)" class="pager" aria-label="Pages">
-      <button type="button" class="secondary" :disabled="page === 1" @click="go(-1)">Previous</button>
-      <span class="small">Page {{ page }}</span>
-      <button type="button" class="secondary" :disabled="!hasNext" @click="go(1)">Next</button>
-    </nav>
+          <div class="filter-pills browse-tx-pills" role="group" aria-label="Listing type">
+            <button
+              type="button"
+              class="filter-pill"
+              :class="{ active: form.transaction_type === '' }"
+              @click="setTransaction('')"
+            >
+              All
+            </button>
+            <button
+              type="button"
+              class="filter-pill"
+              :class="{ active: form.transaction_type === 'sale' }"
+              @click="setTransaction('sale')"
+            >
+              For Sale
+            </button>
+            <button
+              type="button"
+              class="filter-pill"
+              :class="{ active: form.transaction_type === 'rent' }"
+              @click="setTransaction('rent')"
+            >
+              For Rent
+            </button>
+          </div>
+        </div>
 
-    <div v-if="compare.ids.value.length" class="compare-bar" role="region" aria-label="Compare selection">
-      <span>{{ compare.ids.value.length }} selected (max {{ MAX_COMPARE }})</span>
-      <NuxtLink v-if="compare.ids.value.length >= 2" class="button" :to="{ path: '/compare', query: { ids: compare.ids.value.join(',') } }">Compare listings</NuxtLink>
-      <span v-else class="small">Pick at least 2</span>
+        <div class="browse-filter-row">
+          <label class="field">
+            <span class="field-label">Barangay</span>
+            <select v-model="form.barangay_uuid" class="input" @change="search">
+              <option value="">All barangays</option>
+              <option v-for="b in catalog.barangays.value" :key="b.barangay_uuid" :value="b.barangay_uuid">
+                {{ b.name }}
+              </option>
+            </select>
+          </label>
+
+          <label class="field">
+            <span class="field-label">Land type</span>
+            <select v-model="form.land_type_uuid" class="input" @change="search">
+              <option value="">All land types</option>
+              <option v-for="t in catalog.landTypes.value" :key="t.land_type_uuid" :value="t.land_type_uuid">
+                {{ t.name }}
+              </option>
+            </select>
+          </label>
+
+          <div class="browse-filter-controls">
+            <button
+              type="button"
+              class="btn btn-secondary"
+              :aria-expanded="showAdvanced"
+              @click="showAdvanced = !showAdvanced"
+            >
+              <AppIcon name="sliders" :size="15" />
+              <span>Price &amp; Area</span>
+              <span v-if="advancedFilterCount" class="browse-count-dot tabular">{{ advancedFilterCount }}</span>
+            </button>
+
+            <button type="submit" class="btn btn-primary" :disabled="!!validationError">
+              <AppIcon name="search" :size="15" />
+              <span>Search</span>
+            </button>
+
+            <button
+              v-if="hasActiveFilters || advancedFilterCount"
+              type="button"
+              class="btn btn-ghost"
+              @click="reset"
+            >
+              Reset
+            </button>
+          </div>
+        </div>
+
+        <div v-if="showAdvanced" class="browse-advanced-drawer">
+          <label class="field">
+            <span class="field-label">Min price (₱)</span>
+            <input v-model="form.min_price" class="input tabular" type="number" min="0" inputmode="decimal" placeholder="0" />
+          </label>
+          <label class="field">
+            <span class="field-label">Max price (₱)</span>
+            <input v-model="form.max_price" class="input tabular" type="number" min="0" inputmode="decimal" placeholder="Any" />
+          </label>
+          <label class="field">
+            <span class="field-label">Min area</span>
+            <input v-model="form.min_area" class="input tabular" type="number" min="0" inputmode="decimal" placeholder="0" />
+          </label>
+          <label class="field">
+            <span class="field-label">Max area</span>
+            <input v-model="form.max_area" class="input tabular" type="number" min="0" inputmode="decimal" placeholder="Any" />
+          </label>
+        </div>
+
+        <div v-if="validationError" class="alert alert-danger" role="alert">
+          <AppIcon class="alert-icon" name="alert-triangle" :size="16" />
+          <span>{{ validationError }}</span>
+        </div>
+      </form>
+
+      <div v-if="loading" class="listing-grid" role="status" aria-label="Loading listings">
+        <div v-for="n in 6" :key="n" class="listing-skeleton">
+          <div class="listing-skeleton-media" />
+          <div class="listing-skeleton-body">
+            <div class="listing-skeleton-line w-40" />
+            <div class="listing-skeleton-line w-85" />
+            <div class="listing-skeleton-line w-60" />
+          </div>
+        </div>
+      </div>
+
+      <div v-else-if="error" class="empty-state" role="alert">
+        <span class="auth-status-icon danger">
+          <AppIcon name="alert-triangle" :size="22" />
+        </span>
+        <h3>Unable to load listings</h3>
+        <p class="small" style="max-width: 30rem;">{{ error }}</p>
+        <button type="button" class="btn btn-primary btn-sm" @click="fetchPage">
+          <AppIcon name="refresh" :size="14" />
+          <span>Try again</span>
+        </button>
+      </div>
+
+      <div v-else-if="!listings.length" class="empty-state">
+        <span class="auth-status-icon brand">
+          <AppIcon name="compass" :size="22" />
+        </span>
+        <h3>{{ page > 1 ? 'No more listings' : 'No matching listings found' }}</h3>
+        <p class="small" style="max-width: 30rem;">
+          {{
+            page > 1
+              ? 'You have reached the end of the current search results.'
+              : 'Try broadening your barangay, land type, price, or area filters.'
+          }}
+        </p>
+        <div style="display: flex; gap: 0.6rem; flex-wrap: wrap; justify-content: center;">
+          <button v-if="page > 1" type="button" class="btn btn-secondary btn-sm" @click="go(-1)">
+            <AppIcon name="chevron-left" :size="15" />
+            <span>Previous page</span>
+          </button>
+          <button v-if="hasActiveFilters" type="button" class="btn btn-primary btn-sm" @click="reset">
+            Reset filters
+          </button>
+        </div>
+      </div>
+
+      <div v-else class="listing-grid">
+        <ListingCard
+          v-for="l in listings"
+          :key="l.listing_uuid"
+          :listing="l"
+          :barangay="catalog.barangayName(l.barangay_uuid)"
+          :land-type="catalog.landTypeName(l.land_type_uuid)"
+          :selected="compare.has(l.listing_uuid)"
+          :compare-full="compare.ids.value.length >= MAX_COMPARE"
+          @toggle-compare="compare.toggle"
+        />
+      </div>
+
+      <nav v-if="!loading && !error && (page > 1 || hasNext)" class="browse-pager" aria-label="Pagination">
+        <button type="button" class="btn btn-secondary btn-sm" :disabled="page === 1" @click="go(-1)">
+          <AppIcon name="chevron-left" :size="15" />
+          <span>Previous</span>
+        </button>
+        <span class="small tabular">Page {{ page }}</span>
+        <button type="button" class="btn btn-secondary btn-sm" :disabled="!hasNext" @click="go(1)">
+          <span>Next</span>
+          <AppIcon name="chevron-right" :size="15" />
+        </button>
+      </nav>
+    </section>
+
+    <div v-if="compare.ids.value.length" class="compare-dock-wrap">
+      <div class="compare-dock" role="region" aria-label="Compare selection">
+        <div class="compare-dock-info">
+          <span class="compare-dock-badge tabular">{{ compare.ids.value.length }} / {{ MAX_COMPARE }}</span>
+          <div>
+            <strong>Compare listings</strong>
+            <span class="compare-dock-hint">
+              {{
+                compare.ids.value.length >= 2
+                  ? 'Ready for side-by-side comparison'
+                  : 'Select at least 1 more listing to compare'
+              }}
+            </span>
+          </div>
+        </div>
+
+        <div class="compare-dock-actions">
+          <button type="button" class="compare-dock-clear" @click="compare.clear()">Clear</button>
+          <NuxtLink
+            v-if="compare.ids.value.length >= 2"
+            class="btn btn-primary btn-sm"
+            :to="{ path: '/compare', query: { ids: compare.ids.value.join(',') } }"
+          >
+            <AppIcon name="columns" :size="14" />
+            <span>Compare ({{ compare.ids.value.length }})</span>
+          </NuxtLink>
+        </div>
+      </div>
     </div>
   </main>
 </template>

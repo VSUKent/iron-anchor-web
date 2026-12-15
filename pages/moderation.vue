@@ -63,10 +63,21 @@ interface TeamUserRow {
   created_at: string
 }
 
+interface DocumentPreviewState {
+  listingTitle: string
+  documentType: string
+  storagePath: string
+  url: string
+  isPdf: boolean
+  isLoading: boolean
+  error: string
+}
+
 const session = ref<ModerationSession | null>(null)
 const authMode = ref<'otp' | 'password'>('otp')
 const email = ref('')
 const password = ref('')
+const showPassword = ref(false)
 const otpCode = ref('')
 const otpSent = ref(false)
 const authBusy = ref(false)
@@ -75,6 +86,8 @@ const authInfo = ref('')
 
 const activeTab = ref<'verifications' | 'reports' | 'roles'>('verifications')
 const verificationFilter = ref<'all' | 'pending' | 'unverified' | 'verified' | 'rejected'>('pending')
+const searchQuery = ref('')
+const selectedListingId = ref<string | null>(null)
 const reportFilter = ref<'open' | 'all'>('open')
 const isLoading = ref(false)
 const actionBusyId = ref('')
@@ -87,16 +100,6 @@ const reports = ref<ReportItem[]>([])
 const teamUsers = ref<TeamUserRow[]>([])
 const noteDrafts = ref<Record<string, string>>({})
 const reportNoteDrafts = ref<Record<string, string>>({})
-
-interface DocumentPreviewState {
-  listingTitle: string
-  documentType: string
-  storagePath: string
-  url: string
-  isPdf: boolean
-  isLoading: boolean
-  error: string
-}
 const previewDoc = ref<DocumentPreviewState | null>(null)
 
 const isModerator = computed(() => {
@@ -106,23 +109,69 @@ const isModerator = computed(() => {
 
 const isSysAdmin = computed(() => (session.value?.roles ?? []).includes('system_administrator'))
 
-const filteredListings = computed(() => {
-  if (verificationFilter.value === 'all') return listings.value
-  return listings.value.filter((item) => (item.verification?.status ?? 'unverified') === verificationFilter.value)
+function verificationStatusOf(item: ListingItem): 'pending' | 'unverified' | 'verified' | 'rejected' {
+  const raw = (item.verification?.status ?? 'unverified').toLowerCase()
+  if (raw === 'pending' || raw === 'verified' || raw === 'rejected') return raw
+  return 'unverified'
+}
+
+function barangayNameOf(item: ListingItem): string {
+  return item.barangay_uuid ? barangayMap.value[item.barangay_uuid] || 'Baybay City' : 'Baybay City'
+}
+
+const countsByFilter = computed(() => {
+  const counts = { all: listings.value.length, pending: 0, unverified: 0, verified: 0, rejected: 0 }
+  for (const item of listings.value) {
+    counts[verificationStatusOf(item)] += 1
+  }
+  return counts
 })
+
+const activeListingsCount = computed(() => listings.value.filter((l) => l.status === 'active').length)
+const pendingCount = computed(() => countsByFilter.value.pending)
+const verifiedCount = computed(() => countsByFilter.value.verified)
+const openReportsCount = computed(() =>
+  reports.value.filter((r) => r.status === 'open' || r.status === 'reviewing').length,
+)
+
+const filteredListings = computed(() => {
+  const q = searchQuery.value.trim().toLowerCase()
+  return listings.value.filter((item) => {
+    const statusMatch =
+      verificationFilter.value === 'all' || verificationStatusOf(item) === verificationFilter.value
+    if (!statusMatch) return false
+    if (!q) return true
+    const brgy = barangayNameOf(item).toLowerCase()
+    return item.title.toLowerCase().includes(q) || brgy.includes(q)
+  })
+})
+
+const selectedListing = computed<ListingItem | null>(() => {
+  if (filteredListings.value.length === 0) return null
+  return (
+    filteredListings.value.find((item) => item.listing_uuid === selectedListingId.value) ??
+    filteredListings.value[0]
+  )
+})
+
+watch(
+  filteredListings,
+  (list) => {
+    if (list.length === 0) {
+      selectedListingId.value = null
+      return
+    }
+    if (!list.some((item) => item.listing_uuid === selectedListingId.value)) {
+      selectedListingId.value = list[0].listing_uuid
+    }
+  },
+  { immediate: true },
+)
 
 const filteredReports = computed(() => {
   if (reportFilter.value === 'all') return reports.value
   return reports.value.filter((r) => r.status === 'open' || r.status === 'reviewing')
 })
-
-const pendingCount = computed(() =>
-  listings.value.filter((item) => (item.verification?.status ?? 'unverified') === 'pending').length,
-)
-
-const openReportsCount = computed(() =>
-  reports.value.filter((r) => r.status === 'open' || r.status === 'reviewing').length,
-)
 
 function authHeaders(extra: Record<string, string> = {}): Record<string, string> {
   return {
@@ -192,7 +241,7 @@ async function sendOtp() {
       authError.value = body.msg || body.error_description || body.message || 'Could not send sign-in link.'
     } else {
       otpSent.value = true
-      authInfo.value = `We sent a sign-in link to ${target}. Open the email and click "Sign in" to enter the Moderation Console automatically.`
+      authInfo.value = `Sign-in link sent to ${target}. Open the email and click "Sign in" to enter the console automatically.`
     }
   } catch {
     authError.value = 'Network error while requesting sign-in link.'
@@ -261,6 +310,7 @@ function signOut() {
   otpSent.value = false
   otpCode.value = ''
   password.value = ''
+  selectedListingId.value = null
   try {
     sessionStorage.removeItem(SESSION_KEY)
   } catch {
@@ -585,16 +635,74 @@ async function toggleRole(userRow: TeamUserRow, roleName: 'moderator' | 'adminis
   }
 }
 
+function jumpToQueue(filter: 'pending' | 'verified' | 'all') {
+  activeTab.value = 'verifications'
+  verificationFilter.value = filter
+}
+
 function formatPeso(amount: number): string {
-  return `₱${Number(amount || 0).toLocaleString('en-PH')}`
+  const numeric = Number(amount || 0)
+  return `₱${numeric.toLocaleString('en-PH', { maximumFractionDigits: 2 })}`
+}
+
+function formatArea(value: number, unit: string): string {
+  const cleanUnit = (unit || '').replace(/_/g, ' ')
+  const cleanNum = Number.isInteger(Number(value)) ? String(Number(value)) : String(value)
+  return `${cleanNum} ${cleanUnit}`.trim()
+}
+
+function formatDate(iso: string | null | undefined): string {
+  if (!iso) return '—'
+  const date = new Date(iso)
+  if (Number.isNaN(date.getTime())) return '—'
+  return date.toLocaleDateString('en-PH', { month: 'short', day: 'numeric', year: 'numeric' })
+}
+
+function formatDocLabel(type: string): string {
+  return (type || 'Document')
+    .replace(/_/g, ' ')
+    .replace(/\b\w/g, (c) => c.toUpperCase())
+}
+
+function badgeClassForVerification(status: string): string {
+  if (status === 'verified') return 'badge-verified'
+  if (status === 'pending') return 'badge-pending'
+  if (status === 'rejected') return 'badge-rejected'
+  return 'badge-neutral'
+}
+
+function labelForVerification(status: string): string {
+  if (status === 'verified') return 'Verified'
+  if (status === 'pending') return 'Pending review'
+  if (status === 'rejected') return 'Rejected'
+  return 'Unverified'
+}
+
+function badgeClassForReport(status: string): string {
+  if (status === 'resolved') return 'badge-verified'
+  if (status === 'open') return 'badge-rejected'
+  if (status === 'reviewing') return 'badge-pending'
+  return 'badge-neutral'
 }
 
 function listingTitleById(id: string): string {
   return listings.value.find((l) => l.listing_uuid === id)?.title ?? id.slice(0, 8)
 }
 
+function initialsFor(name: string, fallbackEmail: string): string {
+  const source = (name || fallbackEmail || 'U').trim()
+  return source.slice(0, 2).toUpperCase()
+}
+
+function handleKeydown(event: KeyboardEvent) {
+  if (event.key === 'Escape' && previewDoc.value) {
+    closeDocumentPreview()
+  }
+}
+
 onMounted(async () => {
-  // 1. Check if returning from a Supabase Magic Sign-In Link (#access_token=...)
+  window.addEventListener('keydown', handleKeydown)
+
   const hashStr = window.location.hash.startsWith('#') ? window.location.hash.slice(1) : ''
   const hashParams = new URLSearchParams(hashStr)
   const queryParams = new URLSearchParams(window.location.search)
@@ -637,7 +745,6 @@ onMounted(async () => {
     return
   }
 
-  // 2. Otherwise restore existing browser session if present
   try {
     const raw = sessionStorage.getItem(SESSION_KEY)
     if (raw) {
@@ -654,318 +761,764 @@ onMounted(async () => {
     // ignore corrupt stored session
   }
 })
+
+onBeforeUnmount(() => {
+  window.removeEventListener('keydown', handleKeydown)
+})
 </script>
 
 <template>
-  <section class="container legal" style="max-width: 68rem;">
-    <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; flex-wrap: wrap;">
-      <div>
-        <h1>Landsome Moderation Console</h1>
-        <p class="lead">Review land title documents, award Verified badges, resolve fraud reports, and manage team roles.</p>
-      </div>
-      <div v-if="session" style="display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap;">
-        <span class="small">{{ session.email }} ({{ session.roles.join(', ') || 'no role' }})</span>
-        <button type="button" class="button" @click="refreshDashboard" :disabled="isLoading">Refresh</button>
-        <button type="button" @click="signOut">Sign out</button>
-      </div>
-    </div>
+  <main class="container">
+    <!-- SIGN-IN VIEW -->
+    <div v-if="!session" class="auth-shell">
+      <section class="auth-card">
+        <div style="display: grid; gap: 0.7rem;">
+          <span class="auth-status-icon brand">
+            <AppIcon name="shield-check" :size="22" />
+          </span>
+          <div>
+            <span class="eyebrow">Operations · Trust &amp; Safety</span>
+            <h1 style="font-size: 1.55rem; margin-top: 0.2rem;">Moderation Console</h1>
+            <p class="small" style="margin-top: 0.3rem;">
+              Sign in with an authorized Landsome moderator or administrator account to verify titles and resolve reports.
+            </p>
+          </div>
+        </div>
 
-    <!-- Sign-in card -->
-    <div v-if="!session" class="card" style="max-width: 30rem; margin-top: 1.5rem;">
-      <div style="display: flex; gap: 0.5rem; margin-bottom: 1rem;">
-        <button type="button" :style="authMode === 'otp' ? 'font-weight: 700;' : 'opacity: 0.7;'" @click="authMode = 'otp'">
-          Magic Link (Works with Google accounts)
-        </button>
-        <button type="button" :style="authMode === 'password' ? 'font-weight: 700;' : 'opacity: 0.7;'" @click="authMode = 'password'">
-          Password
-        </button>
-      </div>
-
-      <p v-if="authError" style="color: var(--color-danger); margin-bottom: 0.75rem;">{{ authError }}</p>
-      <p v-if="authInfo" class="legal-note" style="margin-bottom: 0.75rem;">{{ authInfo }}</p>
-
-      <form v-if="authMode === 'otp'" @submit.prevent="otpCode.trim().length >= 6 ? verifyOtp() : sendOtp()" style="display: grid; gap: 0.85rem;">
-        <label style="display: grid; gap: 0.35rem;">
-          <span>Moderator email</span>
-          <input v-model="email" type="email" required placeholder="name@gmail.com" style="padding: 0.65rem 0.85rem; border: 1px solid var(--color-line); border-radius: var(--radius-sm);" />
-        </label>
-        <button v-if="!otpSent" type="submit" :disabled="authBusy">
-          {{ authBusy ? 'Sending sign-in link...' : 'Send magic sign-in link' }}
-        </button>
-        <template v-else>
-          <button type="button" @click="sendOtp" :disabled="authBusy">Resend sign-in link</button>
-          <details style="margin-top: 0.25rem;">
-            <summary class="small" style="cursor: pointer;">Have a 6-digit code instead?</summary>
-            <div style="display: grid; gap: 0.6rem; margin-top: 0.6rem;">
-              <input v-model="otpCode" type="text" inputmode="numeric" maxlength="8" placeholder="123456" style="padding: 0.65rem 0.85rem; border: 1px solid var(--color-line); border-radius: var(--radius-sm);" />
-              <button type="submit" :disabled="authBusy || otpCode.trim().length < 6">
-                {{ authBusy ? 'Verifying...' : 'Verify code & sign in' }}
-              </button>
-            </div>
-          </details>
-        </template>
-      </form>
-
-      <form v-else @submit.prevent="signInWithPassword()" style="display: grid; gap: 0.85rem;">
-        <label style="display: grid; gap: 0.35rem;">
-          <span>Moderator email</span>
-          <input v-model="email" type="email" required placeholder="name@gmail.com" style="padding: 0.65rem 0.85rem; border: 1px solid var(--color-line); border-radius: var(--radius-sm);" />
-        </label>
-        <label style="display: grid; gap: 0.35rem;">
-          <span>Password</span>
-          <input v-model="password" type="password" required minlength="6" style="padding: 0.65rem 0.85rem; border: 1px solid var(--color-line); border-radius: var(--radius-sm);" />
-        </label>
-        <button type="submit" :disabled="authBusy">
-          {{ authBusy ? 'Signing in...' : 'Sign in' }}
-        </button>
-      </form>
-    </div>
-
-    <!-- Authenticated but not a moderator -->
-    <div v-else-if="!isModerator" class="card" style="margin-top: 1.5rem;">
-      <h2>Moderator access required</h2>
-      <p>Your account (<strong>{{ session.email }}</strong>) does not have a <code>moderator</code> or <code>administrator</code> role in <code>public.user_roles</code>.</p>
-      <p class="small">Ask the Landsome system administrator to grant your account moderator access from the Team Roles tab.</p>
-    </div>
-
-    <!-- Moderator Dashboard -->
-    <div v-else style="margin-top: 1.5rem; display: grid; gap: 1.25rem;">
-      <p v-if="feedbackMsg" class="legal-note">{{ feedbackMsg }}</p>
-      <p v-if="errorMsg" style="color: var(--color-danger);">{{ errorMsg }}</p>
-
-      <div style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
-        <button type="button" :style="activeTab === 'verifications' ? 'font-weight: 700;' : 'opacity: 0.7;'" @click="activeTab = 'verifications'">
-          Verification Queue ({{ pendingCount }} pending)
-        </button>
-        <button type="button" :style="activeTab === 'reports' ? 'font-weight: 700;' : 'opacity: 0.7;'" @click="activeTab = 'reports'">
-          Fraud Reports ({{ openReportsCount }} open)
-        </button>
-        <button v-if="isSysAdmin" type="button" :style="activeTab === 'roles' ? 'font-weight: 700;' : 'opacity: 0.7;'" @click="activeTab = 'roles'">
-          Team Roles ({{ teamUsers.length }})
-        </button>
-      </div>
-
-      <!-- TAB 1: VERIFICATIONS -->
-      <div v-if="activeTab === 'verifications'" style="display: grid; gap: 1rem;">
-        <div style="display: flex; gap: 0.5rem; flex-wrap: wrap; align-items: center;">
-          <span class="small">Filter:</span>
+        <div class="segmented" role="tablist" aria-label="Sign-in method">
           <button
-            v-for="f in (['pending', 'unverified', 'verified', 'rejected', 'all'] as const)"
-            :key="f"
             type="button"
-            :style="verificationFilter === f ? 'font-weight: 700;' : 'opacity: 0.7;'"
-            @click="verificationFilter = f"
+            role="tab"
+            :aria-selected="authMode === 'otp'"
+            :class="['segmented-btn', { active: authMode === 'otp' }]"
+            @click="authMode = 'otp'"
           >
-            {{ f }}
+            <AppIcon name="mail" :size="15" />
+            <span>Magic Link</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            :aria-selected="authMode === 'password'"
+            :class="['segmented-btn', { active: authMode === 'password' }]"
+            @click="authMode = 'password'"
+          >
+            <AppIcon name="lock" :size="15" />
+            <span>Password</span>
           </button>
         </div>
 
-        <p v-if="isLoading" class="small">Loading listings and private documents...</p>
-        <p v-else-if="filteredListings.length === 0" class="card">No listings match the "{{ verificationFilter }}" filter.</p>
+        <div v-if="authError" class="alert alert-danger">
+          <AppIcon class="alert-icon" name="alert-triangle" :size="17" />
+          <span>{{ authError }}</span>
+        </div>
 
-        <article v-for="item in filteredListings" :key="item.listing_uuid" class="card" style="display: grid; gap: 0.75rem;">
+        <div v-if="authInfo" class="alert alert-success">
+          <AppIcon class="alert-icon" name="check-circle" :size="17" />
+          <span>{{ authInfo }}</span>
+        </div>
+
+        <form
+          v-if="authMode === 'otp'"
+          style="display: grid; gap: 0.95rem;"
+          @submit.prevent="otpCode.trim().length >= 6 ? verifyOtp() : sendOtp()"
+        >
+          <label class="field">
+            <span class="field-label">Moderator email</span>
+            <div class="input-wrap">
+              <span class="input-leading"><AppIcon name="mail" :size="16" /></span>
+              <input
+                v-model="email"
+                class="input has-leading"
+                type="email"
+                required
+                placeholder="name@gmail.com"
+                autocomplete="email"
+              />
+            </div>
+            <span class="xs">Works with Google-linked Landsome moderator accounts.</span>
+          </label>
+
+          <button v-if="!otpSent" class="btn btn-primary btn-full" type="submit" :disabled="authBusy">
+            <AppIcon v-if="authBusy" class="spin" name="refresh" :size="16" />
+            <span>{{ authBusy ? 'Sending sign-in link...' : 'Send magic sign-in link' }}</span>
+          </button>
+
+          <template v-else>
+            <button class="btn btn-secondary btn-full" type="button" :disabled="authBusy" @click="sendOtp">
+              <AppIcon name="refresh" :size="15" />
+              <span>Resend sign-in link</span>
+            </button>
+
+            <details style="padding-top: 0.25rem;">
+              <summary class="small" style="cursor: pointer; font-weight: 600;">
+                Have a 6-digit login code instead?
+              </summary>
+              <div style="display: grid; gap: 0.65rem; margin-top: 0.65rem;">
+                <input
+                  v-model="otpCode"
+                  class="input tabular"
+                  type="text"
+                  inputmode="numeric"
+                  maxlength="8"
+                  placeholder="Enter 6-digit code"
+                />
+                <button class="btn btn-primary btn-full" type="submit" :disabled="authBusy || otpCode.trim().length < 6">
+                  {{ authBusy ? 'Verifying...' : 'Verify code & sign in' }}
+                </button>
+              </div>
+            </details>
+          </template>
+        </form>
+
+        <form v-else style="display: grid; gap: 0.95rem;" @submit.prevent="signInWithPassword">
+          <label class="field">
+            <span class="field-label">Moderator email</span>
+            <div class="input-wrap">
+              <span class="input-leading"><AppIcon name="mail" :size="16" /></span>
+              <input
+                v-model="email"
+                class="input has-leading"
+                type="email"
+                required
+                placeholder="name@gmail.com"
+                autocomplete="email"
+              />
+            </div>
+          </label>
+
+          <label class="field">
+            <span class="field-label">Password</span>
+            <div class="input-wrap">
+              <span class="input-leading"><AppIcon name="lock" :size="16" /></span>
+              <input
+                v-model="password"
+                class="input has-leading has-trailing"
+                :type="showPassword ? 'text' : 'password'"
+                required
+                minlength="6"
+                placeholder="Enter password"
+                autocomplete="current-password"
+              />
+              <button
+                class="input-trailing-btn"
+                type="button"
+                :aria-label="showPassword ? 'Hide password' : 'Show password'"
+                @click="showPassword = !showPassword"
+              >
+                <AppIcon :name="showPassword ? 'eye-off' : 'eye'" :size="16" />
+              </button>
+            </div>
+          </label>
+
+          <button class="btn btn-primary btn-full" type="submit" :disabled="authBusy">
+            <AppIcon v-if="authBusy" class="spin" name="refresh" :size="16" />
+            <span>{{ authBusy ? 'Signing in...' : 'Sign in to console' }}</span>
+          </button>
+        </form>
+      </section>
+    </div>
+
+    <!-- UNAUTHORIZED ROLE VIEW -->
+    <div v-else-if="!isModerator" class="auth-shell">
+      <section class="auth-card">
+        <span class="auth-status-icon danger">
+          <AppIcon name="alert-triangle" :size="22" />
+        </span>
+        <div>
+          <h1 style="font-size: 1.45rem;">Moderator access required</h1>
+          <p class="small" style="margin-top: 0.35rem;">
+            Your account (<strong>{{ session.email }}</strong>) does not currently hold a <code>moderator</code> or
+            <code>administrator</code> role.
+          </p>
+        </div>
+        <div class="alert alert-neutral">
+          <AppIcon class="alert-icon" name="users" :size="17" />
+          <span>Ask the Landsome system administrator to grant moderator access from the Team Roles tab.</span>
+        </div>
+        <button class="btn btn-secondary btn-full" type="button" @click="signOut">
+          <AppIcon name="log-out" :size="15" />
+          <span>Sign out</span>
+        </button>
+      </section>
+    </div>
+
+    <!-- MODERATOR OPERATIONS WORKSPACE -->
+    <section v-else class="mod-shell">
+      <!-- Top Bar -->
+      <div class="mod-topbar">
+        <div style="display: grid; gap: 0.25rem;">
+          <span class="eyebrow">Landsome Operations</span>
+          <h1 style="font-size: clamp(1.55rem, 2.5vw, 2rem);">Moderation Console</h1>
+          <p class="small">
+            Inspect supporting land documents, award Verified badges, and manage community reports.
+          </p>
+        </div>
+
+        <div class="mod-account-bar">
+          <div class="mod-user-chip">
+            <span style="font-weight: 600;">{{ session.email }}</span>
+            <span v-for="r in session.roles" :key="r" class="badge badge-neutral">
+              {{ r.replace(/_/g, ' ') }}
+            </span>
+          </div>
+          <button
+            class="btn btn-secondary btn-sm"
+            type="button"
+            :disabled="isLoading"
+            @click="refreshDashboard"
+          >
+            <AppIcon :class="{ spin: isLoading }" name="refresh" :size="15" />
+            <span>{{ isLoading ? 'Syncing...' : 'Refresh' }}</span>
+          </button>
+          <button class="btn btn-ghost btn-sm" type="button" @click="signOut">
+            <AppIcon name="log-out" :size="15" />
+            <span>Sign out</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Clickable KPI Strip -->
+      <div class="mod-kpi-grid" aria-label="Moderation summary metrics">
+        <button class="kpi-card" type="button" @click="jumpToQueue('pending')">
+          <span class="kpi-card-top">
+            <span>Pending Verification</span>
+            <AppIcon name="clock" :size="15" />
+          </span>
+          <span :class="['kpi-value', pendingCount > 0 ? 'amber' : '']">{{ pendingCount }}</span>
+          <span class="xs">Waiting for title review</span>
+        </button>
+
+        <button class="kpi-card" type="button" @click="jumpToQueue('verified')">
+          <span class="kpi-card-top">
+            <span>Verified Listings</span>
+            <AppIcon name="shield-check" :size="15" />
+          </span>
+          <span class="kpi-value brand">{{ verifiedCount }}</span>
+          <span class="xs">Approved with documents</span>
+        </button>
+
+        <button class="kpi-card" type="button" @click="activeTab = 'reports'; reportFilter = 'open'">
+          <span class="kpi-card-top">
+            <span>Open Fraud Reports</span>
+            <AppIcon name="alert-triangle" :size="15" />
+          </span>
+          <span :class="['kpi-value', openReportsCount > 0 ? 'danger' : '']">{{ openReportsCount }}</span>
+          <span class="xs">Requires triage</span>
+        </button>
+
+        <button class="kpi-card" type="button" @click="jumpToQueue('all')">
+          <span class="kpi-card-top">
+            <span>Active Listings</span>
+            <AppIcon name="layers" :size="15" />
+          </span>
+          <span class="kpi-value">{{ activeListingsCount }}</span>
+          <span class="xs">of {{ listings.length }} total listings</span>
+        </button>
+      </div>
+
+      <!-- Feedback / Error Banners -->
+      <div v-if="feedbackMsg" class="alert alert-success">
+        <AppIcon class="alert-icon" name="check-circle" :size="18" />
+        <span style="flex: 1;">{{ feedbackMsg }}</span>
+        <button class="btn btn-ghost btn-sm" type="button" style="padding: 0.15rem 0.4rem;" @click="feedbackMsg = ''">
+          <AppIcon name="x" :size="15" />
+        </button>
+      </div>
+
+      <div v-if="errorMsg" class="alert alert-danger">
+        <AppIcon class="alert-icon" name="alert-triangle" :size="18" />
+        <span style="flex: 1;">{{ errorMsg }}</span>
+        <button class="btn btn-ghost btn-sm" type="button" style="padding: 0.15rem 0.4rem;" @click="errorMsg = ''">
+          <AppIcon name="x" :size="15" />
+        </button>
+      </div>
+
+      <!-- Primary Underline Tabs -->
+      <div class="mod-tabs" role="tablist" aria-label="Moderation sections">
+        <button
+          type="button"
+          role="tab"
+          :aria-selected="activeTab === 'verifications'"
+          :class="['mod-tab', { active: activeTab === 'verifications' }]"
+          @click="activeTab = 'verifications'"
+        >
+          <AppIcon name="shield-check" :size="16" />
+          <span>Verification Queue</span>
+          <span class="tab-count">{{ pendingCount }}</span>
+        </button>
+
+        <button
+          type="button"
+          role="tab"
+          :aria-selected="activeTab === 'reports'"
+          :class="['mod-tab', { active: activeTab === 'reports' }]"
+          @click="activeTab = 'reports'"
+        >
+          <AppIcon name="alert-triangle" :size="16" />
+          <span>Fraud Reports</span>
+          <span class="tab-count">{{ openReportsCount }}</span>
+        </button>
+
+        <button
+          v-if="isSysAdmin"
+          type="button"
+          role="tab"
+          :aria-selected="activeTab === 'roles'"
+          :class="['mod-tab', { active: activeTab === 'roles' }]"
+          @click="activeTab = 'roles'"
+        >
+          <AppIcon name="users" :size="16" />
+          <span>Team Roles</span>
+          <span class="tab-count">{{ teamUsers.length }}</span>
+        </button>
+      </div>
+
+      <!-- TAB 1: MASTER-DETAIL VERIFICATION WORKSPACE -->
+      <div v-if="activeTab === 'verifications'" style="display: grid; gap: 1.1rem;">
+        <div class="mod-toolbar">
+          <div class="filter-pills" role="group" aria-label="Filter by verification status">
+            <button
+              v-for="f in (['pending', 'unverified', 'verified', 'rejected', 'all'] as const)"
+              :key="f"
+              type="button"
+              :class="['filter-pill', { active: verificationFilter === f }]"
+              @click="verificationFilter = f"
+            >
+              <span>{{ f.charAt(0).toUpperCase() + f.slice(1) }}</span>
+              <span class="filter-pill-count">{{ countsByFilter[f] }}</span>
+            </button>
+          </div>
+
+          <div class="input-wrap mod-search">
+            <span class="input-leading"><AppIcon name="search" :size="15" /></span>
+            <input
+              v-model="searchQuery"
+              class="input has-leading"
+              type="search"
+              placeholder="Search title or barangay..."
+              aria-label="Search listings"
+            />
+          </div>
+        </div>
+
+        <div v-if="isLoading && listings.length === 0" class="empty-state">
+          <AppIcon class="spin" name="refresh" :size="22" />
+          <p class="small">Loading Baybay City listings and private verification documents...</p>
+        </div>
+
+        <div v-else-if="filteredListings.length === 0" class="empty-state">
+          <AppIcon name="check-circle" :size="24" style="color: var(--color-brand);" />
+          <strong>No listings in this view</strong>
+          <p class="small">
+            There are no listings matching "{{ verificationFilter }}"{{ searchQuery.trim() ? ` for "${searchQuery.trim()}"` : '' }}.
+          </p>
+          <button
+            v-if="verificationFilter !== 'all' || searchQuery.trim()"
+            class="btn btn-secondary btn-sm"
+            type="button"
+            @click="verificationFilter = 'all'; searchQuery = ''"
+          >
+            Show all listings
+          </button>
+        </div>
+
+        <div v-else class="mod-split">
+          <!-- Left: Scannable Queue -->
+          <div class="mod-queue" aria-label="Listings queue">
+            <button
+              v-for="item in filteredListings"
+              :key="item.listing_uuid"
+              type="button"
+              :class="['queue-item', { selected: selectedListing?.listing_uuid === item.listing_uuid }]"
+              @click="selectedListingId = item.listing_uuid"
+            >
+              <div class="queue-item-head">
+                <div style="display: flex; align-items: center; gap: 0.45rem; min-width: 0;">
+                  <span :class="['status-dot', verificationStatusOf(item)]" />
+                  <span class="queue-item-title">{{ item.title }}</span>
+                </div>
+                <AppIcon name="chevron-right" :size="15" style="color: var(--color-ink-muted); flex-shrink: 0;" />
+              </div>
+
+              <div class="queue-item-meta">
+                <span>{{ barangayNameOf(item) }}</span>
+                <span>·</span>
+                <strong class="tabular" style="color: var(--color-ink);">{{ formatPeso(item.price) }}</strong>
+              </div>
+
+              <div style="display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; margin-top: 0.15rem;">
+                <span :class="['badge', badgeClassForVerification(verificationStatusOf(item))]">
+                  {{ labelForVerification(verificationStatusOf(item)) }}
+                </span>
+                <span class="xs tabular" style="display: inline-flex; align-items: center; gap: 0.25rem;">
+                  <AppIcon name="file-text" :size="13" />
+                  <span>{{ item.documents.length }} {{ item.documents.length === 1 ? 'doc' : 'docs' }}</span>
+                </span>
+              </div>
+            </button>
+          </div>
+
+          <!-- Right: Sticky 3-Step Review Inspector -->
+          <article v-if="selectedListing" class="mod-inspector">
+            <!-- Step 1: Overview -->
+            <div class="inspector-section">
+              <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 0.75rem; flex-wrap: wrap;">
+                <div style="display: grid; gap: 0.3rem;">
+                  <span class="inspector-step-label">1 · Property Overview</span>
+                  <h2 style="font-size: 1.3rem;">{{ selectedListing.title }}</h2>
+                  <span class="xs">Submitted {{ formatDate(selectedListing.created_at) }}</span>
+                </div>
+
+                <div style="display: flex; gap: 0.4rem; flex-wrap: wrap;">
+                  <span :class="['badge', selectedListing.status === 'active' ? 'badge-neutral' : 'badge-rejected']">
+                    {{ selectedListing.status === 'active' ? 'Visible (Active)' : `Visibility: ${selectedListing.status}` }}
+                  </span>
+                  <span :class="['badge', badgeClassForVerification(verificationStatusOf(selectedListing))]">
+                    {{ labelForVerification(verificationStatusOf(selectedListing)) }}
+                  </span>
+                </div>
+              </div>
+
+              <div class="meta-grid">
+                <div class="meta-box">
+                  <span>Price</span>
+                  <strong class="tabular">{{ formatPeso(selectedListing.price) }}</strong>
+                </div>
+                <div class="meta-box">
+                  <span>Lot Area</span>
+                  <strong class="tabular">{{ formatArea(selectedListing.area_value, selectedListing.area_unit) }}</strong>
+                </div>
+                <div class="meta-box">
+                  <span>Barangay</span>
+                  <strong>{{ barangayNameOf(selectedListing) }}</strong>
+                </div>
+                <div class="meta-box">
+                  <span>Transaction</span>
+                  <strong>{{ selectedListing.transaction_type === 'rent' ? 'For Rent' : 'For Sale' }}</strong>
+                </div>
+              </div>
+            </div>
+
+            <!-- Step 2: Private Supporting Documents -->
+            <div class="inspector-section">
+              <div style="display: flex; justify-content: space-between; align-items: center; gap: 0.75rem;">
+                <span class="inspector-step-label">
+                  2 · Supporting Documents ({{ selectedListing.documents.length }})
+                </span>
+                <span class="xs">Private 5-minute signed links</span>
+              </div>
+
+              <div v-if="selectedListing.documents.length === 0" class="alert alert-warning">
+                <AppIcon class="alert-icon" name="alert-triangle" :size="17" />
+                <span>
+                  No title or tax declaration uploaded yet. <strong>Approve &amp; Verify</strong> stays disabled until the
+                  landowner submits at least one supporting document.
+                </span>
+              </div>
+
+              <div v-else class="doc-grid">
+                <div v-for="doc in selectedListing.documents" :key="doc.listing_document_uuid" class="doc-row">
+                  <div class="doc-row-info">
+                    <span class="doc-icon-box">
+                      <AppIcon name="file-text" :size="16" />
+                    </span>
+                    <div style="min-width: 0;">
+                      <strong style="font-size: 0.875rem; display: block;">{{ formatDocLabel(doc.document_type) }}</strong>
+                      <span class="xs">Uploaded {{ formatDate(doc.created_at) }}</span>
+                    </div>
+                  </div>
+                  <button
+                    class="btn btn-secondary btn-sm"
+                    type="button"
+                    @click="openSignedDocument(doc, selectedListing.title)"
+                  >
+                    <AppIcon name="eye" :size="14" />
+                    <span>Preview</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Step 3: Moderator Note & Separated Actions -->
+            <div class="inspector-section">
+              <span class="inspector-step-label">3 · Verification Decision &amp; Visibility</span>
+
+              <label class="field">
+                <span class="field-label">Moderator review note</span>
+                <textarea
+                  v-model="noteDrafts[selectedListing.listing_uuid]"
+                  class="textarea"
+                  rows="2"
+                  :placeholder="selectedListing.verification?.moderator_note || 'Add optional note (shown to the landowner if verification is rejected)...'"
+                />
+                <span v-if="selectedListing.verification?.moderator_note" class="xs">
+                  Previous note: “{{ selectedListing.verification.moderator_note }}”
+                </span>
+              </label>
+
+              <div class="mod-action-bar">
+                <div class="mod-action-group">
+                  <button
+                    class="btn btn-primary"
+                    type="button"
+                    :disabled="actionBusyId === selectedListing.listing_uuid || selectedListing.documents.length === 0"
+                    @click="updateVerification(selectedListing, 'verified')"
+                  >
+                    <AppIcon name="check-circle" :size="16" />
+                    <span>Approve &amp; Verify</span>
+                  </button>
+                  <button
+                    class="btn btn-danger-outline"
+                    type="button"
+                    :disabled="actionBusyId === selectedListing.listing_uuid"
+                    @click="updateVerification(selectedListing, 'rejected')"
+                  >
+                    <AppIcon name="x-circle" :size="16" />
+                    <span>Reject</span>
+                  </button>
+                </div>
+
+                <div class="mod-action-group">
+                  <button
+                    v-if="selectedListing.status !== 'hidden'"
+                    class="btn btn-ghost btn-sm"
+                    type="button"
+                    :disabled="actionBusyId === selectedListing.listing_uuid"
+                    @click="updateListingVisibility(selectedListing, 'hidden')"
+                  >
+                    <AppIcon name="eye-off" :size="15" />
+                    <span>Hide Listing</span>
+                  </button>
+                  <button
+                    v-else
+                    class="btn btn-secondary btn-sm"
+                    type="button"
+                    :disabled="actionBusyId === selectedListing.listing_uuid"
+                    @click="updateListingVisibility(selectedListing, 'active')"
+                  >
+                    <AppIcon name="eye" :size="15" />
+                    <span>Restore Listing</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          </article>
+        </div>
+      </div>
+
+      <!-- TAB 2: FRAUD REPORTS -->
+      <div v-if="activeTab === 'reports'" style="display: grid; gap: 1rem;">
+        <div class="filter-pills">
+          <button
+            type="button"
+            :class="['filter-pill', { active: reportFilter === 'open' }]"
+            @click="reportFilter = 'open'"
+          >
+            <span>Open &amp; Reviewing</span>
+            <span class="filter-pill-count">{{ openReportsCount }}</span>
+          </button>
+          <button
+            type="button"
+            :class="['filter-pill', { active: reportFilter === 'all' }]"
+            @click="reportFilter = 'all'"
+          >
+            <span>All Reports</span>
+            <span class="filter-pill-count">{{ reports.length }}</span>
+          </button>
+        </div>
+
+        <div v-if="filteredReports.length === 0" class="empty-state">
+          <AppIcon name="check-circle" :size="24" style="color: var(--color-brand);" />
+          <strong>No fraud reports in this queue</strong>
+          <p class="small">Community reports submitted from the Android app will appear here for triage.</p>
+        </div>
+
+        <article
+          v-for="rep in filteredReports"
+          :key="rep.listing_report_uuid"
+          class="card"
+          style="display: grid; gap: 0.9rem;"
+        >
           <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; flex-wrap: wrap;">
-            <div>
-              <h3 style="margin: 0;">{{ item.title }}</h3>
-              <p class="small" style="margin: 0.25rem 0 0;">
-                {{ item.barangay_uuid ? (barangayMap[item.barangay_uuid] || 'Baybay City') : 'Baybay City' }}
-                · {{ item.transaction_type === 'rent' ? 'For Rent' : 'For Sale' }}
-                · {{ formatPeso(item.price) }}
-                · {{ item.area_value }} {{ item.area_unit }}
+            <div style="display: grid; gap: 0.2rem;">
+              <h3 style="font-size: 1.05rem;">{{ rep.reason }}</h3>
+              <p class="small">
+                Listing: <strong style="color: var(--color-ink);">{{ listingTitleById(rep.listing_uuid) }}</strong>
+                · Reported {{ formatDate(rep.created_at) }}
               </p>
             </div>
-            <div style="display: flex; gap: 0.4rem; flex-wrap: wrap;">
-              <span class="small" style="padding: 0.2rem 0.55rem; border: 1px solid var(--color-line); border-radius: 999px;">
-                Listing: <strong>{{ item.status }}</strong>
-              </span>
-              <span class="small" style="padding: 0.2rem 0.55rem; border: 1px solid var(--color-line); border-radius: 999px;">
-                Verification: <strong>{{ item.verification?.status ?? 'unverified' }}</strong>
-              </span>
-            </div>
+            <span :class="['badge', badgeClassForReport(rep.status)]">
+              {{ rep.status }}
+            </span>
           </div>
 
-          <!-- Private Documents -->
-          <div style="padding: 0.75rem; background: var(--color-surface-muted, #f6f4ee); border-radius: var(--radius-sm);">
-            <p class="small" style="margin: 0 0 0.4rem; font-weight: 600;">
-              Supporting Documents ({{ item.documents.length }})
-            </p>
-            <p v-if="item.documents.length === 0" class="small" style="margin: 0;">
-              No title or tax declaration uploaded yet. A supporting document is required before awarding Verified status.
-            </p>
-            <div v-else style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
-              <button
-                v-for="doc in item.documents"
-                :key="doc.listing_document_uuid"
-                type="button"
-                @click="openSignedDocument(doc, item.title)"
-              >
-                View {{ doc.document_type }}
-              </button>
-            </div>
-          </div>
+          <p v-if="rep.description" class="legal-note">{{ rep.description }}</p>
 
-          <input
-            v-model="noteDrafts[item.listing_uuid]"
-            type="text"
-            :placeholder="item.verification?.moderator_note || 'Optional moderator review note (visible to seller if rejected)...'"
-            style="padding: 0.6rem 0.8rem; border: 1px solid var(--color-line); border-radius: var(--radius-sm);"
-          />
+          <label class="field">
+            <span class="field-label">Resolution note</span>
+            <input
+              v-model="reportNoteDrafts[rep.listing_report_uuid]"
+              class="input"
+              type="text"
+              :placeholder="rep.resolution_note || 'Record action taken or reason for dismissal...'"
+            />
+          </label>
 
-          <div style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
+          <div class="mod-action-group">
             <button
+              class="btn btn-primary btn-sm"
               type="button"
-              :disabled="actionBusyId === item.listing_uuid || item.documents.length === 0"
-              @click="updateVerification(item, 'verified')"
+              :disabled="actionBusyId === rep.listing_report_uuid"
+              @click="updateReport(rep, 'resolved')"
             >
-              Approve &amp; Verify
+              <AppIcon name="check-circle" :size="15" />
+              <span>Resolve Report</span>
             </button>
             <button
+              class="btn btn-secondary btn-sm"
               type="button"
-              :disabled="actionBusyId === item.listing_uuid"
-              @click="updateVerification(item, 'rejected')"
+              :disabled="actionBusyId === rep.listing_report_uuid"
+              @click="updateReport(rep, 'reviewing')"
             >
-              Reject Verification
+              <AppIcon name="clock" :size="15" />
+              <span>Mark Reviewing</span>
             </button>
             <button
-              v-if="item.status !== 'hidden'"
+              class="btn btn-ghost btn-sm"
               type="button"
-              :disabled="actionBusyId === item.listing_uuid"
-              @click="updateListingVisibility(item, 'hidden')"
+              :disabled="actionBusyId === rep.listing_report_uuid"
+              @click="updateReport(rep, 'dismissed')"
             >
-              Hide Listing
+              <AppIcon name="x" :size="15" />
+              <span>Dismiss</span>
             </button>
-            <button
-              v-else
-              type="button"
-              :disabled="actionBusyId === item.listing_uuid"
-              @click="updateListingVisibility(item, 'active')"
-            >
-              Restore Listing
-            </button>
-          </div>
-        </article>
-      </div>
-
-      <!-- TAB 2: REPORTS -->
-      <div v-if="activeTab === 'reports'" style="display: grid; gap: 1rem;">
-        <div style="display: flex; gap: 0.5rem;">
-          <button type="button" :style="reportFilter === 'open' ? 'font-weight: 700;' : 'opacity: 0.7;'" @click="reportFilter = 'open'">
-            Open / Reviewing
-          </button>
-          <button type="button" :style="reportFilter === 'all' ? 'font-weight: 700;' : 'opacity: 0.7;'" @click="reportFilter = 'all'">
-            All Reports
-          </button>
-        </div>
-
-        <p v-if="filteredReports.length === 0" class="card">No fraud reports in this queue.</p>
-
-        <article v-for="rep in filteredReports" :key="rep.listing_report_uuid" class="card" style="display: grid; gap: 0.65rem;">
-          <div style="display: flex; justify-content: space-between; gap: 1rem; flex-wrap: wrap;">
-            <div>
-              <h3 style="margin: 0;">{{ rep.reason }}</h3>
-              <p class="small" style="margin: 0.2rem 0 0;">Listing: {{ listingTitleById(rep.listing_uuid) }}</p>
-            </div>
-            <span class="small">Status: <strong>{{ rep.status }}</strong></span>
-          </div>
-          <p v-if="rep.description" style="margin: 0;">{{ rep.description }}</p>
-          <input
-            v-model="reportNoteDrafts[rep.listing_report_uuid]"
-            type="text"
-            :placeholder="rep.resolution_note || 'Resolution note...'"
-            style="padding: 0.6rem 0.8rem; border: 1px solid var(--color-line); border-radius: var(--radius-sm);"
-          />
-          <div style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
-            <button type="button" :disabled="actionBusyId === rep.listing_report_uuid" @click="updateReport(rep, 'reviewing')">Mark Reviewing</button>
-            <button type="button" :disabled="actionBusyId === rep.listing_report_uuid" @click="updateReport(rep, 'resolved')">Resolve Report</button>
-            <button type="button" :disabled="actionBusyId === rep.listing_report_uuid" @click="updateReport(rep, 'dismissed')">Dismiss</button>
           </div>
         </article>
       </div>
 
       <!-- TAB 3: TEAM ROLES (SYSADMIN ONLY) -->
       <div v-if="activeTab === 'roles' && isSysAdmin" style="display: grid; gap: 1rem;">
-        <p class="small">Grant or revoke moderator and administrator access for registered Landsome accounts.</p>
-        <article v-for="u in teamUsers" :key="u.user_uuid" class="card" style="display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap;">
-          <div>
-            <strong>{{ u.display_name }}</strong>
-            <div class="small">{{ u.email }} · Roles: {{ u.roles.length ? u.roles.join(', ') : 'standard user' }}</div>
-          </div>
-          <div style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
-            <button
-              type="button"
-              :disabled="actionBusyId === `${u.user_uuid}:moderator`"
-              @click="toggleRole(u, 'moderator')"
-            >
-              {{ u.roles.includes('moderator') ? 'Revoke Moderator' : 'Grant Moderator' }}
-            </button>
-            <button
-              type="button"
-              :disabled="actionBusyId === `${u.user_uuid}:administrator`"
-              @click="toggleRole(u, 'administrator')"
-            >
-              {{ u.roles.includes('administrator') ? 'Revoke Admin' : 'Grant Admin' }}
-            </button>
-          </div>
-        </article>
-      </div>
-    </div>
+        <p class="small">
+          Grant or revoke moderator and administrator permissions for registered Landsome accounts.
+        </p>
 
-    <!-- Inline Supporting Document Preview Modal -->
+        <div class="role-table-card">
+          <div v-for="u in teamUsers" :key="u.user_uuid" class="role-row">
+            <div style="display: flex; align-items: center; gap: 0.85rem; min-width: 0;">
+              <span class="avatar-circle">{{ initialsFor(u.display_name, u.email) }}</span>
+              <div style="display: grid; gap: 0.25rem; min-width: 0;">
+                <strong style="font-family: var(--font-heading); font-size: 0.94rem;">{{ u.display_name }}</strong>
+                <span class="small">{{ u.email }}</span>
+                <div style="display: flex; flex-wrap: wrap; gap: 0.35rem;">
+                  <span
+                    v-for="role in (u.roles.length ? u.roles : ['standard user'])"
+                    :key="role"
+                    :class="[
+                      'badge',
+                      role === 'system_administrator'
+                        ? 'badge-ink'
+                        : role === 'administrator' || role === 'moderator'
+                          ? 'badge-verified'
+                          : 'badge-neutral',
+                    ]"
+                  >
+                    {{ role.replace(/_/g, ' ') }}
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            <div class="mod-action-group">
+              <button
+                type="button"
+                :class="['btn btn-sm', u.roles.includes('moderator') ? 'btn-danger-outline' : 'btn-secondary']"
+                :disabled="actionBusyId === `${u.user_uuid}:moderator`"
+                @click="toggleRole(u, 'moderator')"
+              >
+                {{ u.roles.includes('moderator') ? 'Revoke Moderator' : 'Grant Moderator' }}
+              </button>
+              <button
+                type="button"
+                :class="['btn btn-sm', u.roles.includes('administrator') ? 'btn-danger-outline' : 'btn-secondary']"
+                :disabled="actionBusyId === `${u.user_uuid}:administrator`"
+                @click="toggleRole(u, 'administrator')"
+              >
+                {{ u.roles.includes('administrator') ? 'Revoke Admin' : 'Grant Admin' }}
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- INLINE SUPPORTING DOCUMENT PREVIEW MODAL -->
     <div
       v-if="previewDoc"
+      class="modal-backdrop"
       role="dialog"
       aria-modal="true"
       :aria-label="`Document preview: ${previewDoc.documentType}`"
-      style="position: fixed; inset: 0; z-index: 1000; background: rgba(15, 23, 20, 0.72); display: flex; align-items: center; justify-content: center; padding: 1rem;"
       @click.self="closeDocumentPreview"
     >
-      <div
-        class="card"
-        style="width: min(56rem, 100%); max-height: 90vh; overflow: auto; display: grid; gap: 0.9rem; background: var(--color-surface, #ffffff);"
-      >
-        <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; flex-wrap: wrap;">
-          <div>
-            <h2 style="margin: 0; font-size: 1.15rem;">{{ previewDoc.documentType }}</h2>
-            <p class="small" style="margin: 0.2rem 0 0;">Listing: {{ previewDoc.listingTitle }}</p>
+      <div class="modal modal-wide">
+        <div class="modal-header">
+          <div style="display: grid; gap: 0.2rem;">
+            <span class="eyebrow">Private Supporting Document</span>
+            <h2 style="font-size: 1.2rem;">{{ formatDocLabel(previewDoc.documentType) }}</h2>
+            <p class="small">Listing: {{ previewDoc.listingTitle }}</p>
           </div>
-          <div style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
+          <div style="display: flex; align-items: center; gap: 0.5rem;">
             <a
               v-if="previewDoc.url"
-              class="button"
+              class="btn btn-secondary btn-sm"
               :href="previewDoc.url"
               target="_blank"
               rel="noopener noreferrer"
             >
-              Open in new tab
+              <AppIcon name="external-link" :size="14" />
+              <span>Open in new tab</span>
             </a>
-            <button type="button" @click="closeDocumentPreview">Close</button>
+            <button class="icon-button" type="button" aria-label="Close preview" @click="closeDocumentPreview">
+              <AppIcon name="x" :size="18" />
+            </button>
           </div>
         </div>
 
-        <p v-if="previewDoc.isLoading" class="small" style="margin: 1rem 0;">Generating private signed preview...</p>
-        <p v-else-if="previewDoc.error" style="color: var(--color-danger); margin: 0.5rem 0;">{{ previewDoc.error }}</p>
+        <div v-if="previewDoc.isLoading" class="empty-state">
+          <AppIcon class="spin" name="refresh" :size="20" />
+          <p class="small">Generating private 5-minute signed preview...</p>
+        </div>
+
+        <div v-else-if="previewDoc.error" class="alert alert-danger">
+          <AppIcon class="alert-icon" name="alert-triangle" :size="18" />
+          <span>{{ previewDoc.error }}</span>
+        </div>
 
         <div
           v-if="previewDoc.url && !previewDoc.isLoading && !previewDoc.error"
-          style="background: var(--color-surface-muted, #f6f4ee); border: 1px solid var(--color-line); border-radius: var(--radius-sm); padding: 0.5rem;"
+          style="background: var(--color-surface-muted); border: 1px solid var(--color-line); border-radius: var(--radius-sm); padding: 0.5rem;"
         >
           <iframe
             v-if="previewDoc.isPdf"
             :src="previewDoc.url"
             :title="previewDoc.documentType"
-            style="width: 100%; height: 70vh; border: 0; background: #ffffff; border-radius: var(--radius-sm);"
+            style="width: 100%; height: 70vh; border: 0; background: #ffffff; border-radius: 6px;"
           />
           <img
             v-else
             :src="previewDoc.url"
             :alt="`${previewDoc.documentType} for ${previewDoc.listingTitle}`"
-            style="max-width: 100%; max-height: 70vh; object-fit: contain; display: block; margin: 0 auto; border-radius: var(--radius-sm);"
+            style="max-width: 100%; max-height: 70vh; object-fit: contain; display: block; margin: 0 auto; border-radius: 6px;"
             @error="onPreviewImageError"
           />
         </div>
 
-        <p class="small" style="margin: 0;">Private signed link expires in 5 minutes.</p>
+        <div style="display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; flex-wrap: wrap;">
+          <span class="xs">Private signed link expires in 5 minutes · Press Esc to close</span>
+          <button class="btn btn-ghost btn-sm" type="button" @click="closeDocumentPreview">Close</button>
+        </div>
       </div>
     </div>
-  </section>
+  </main>
 </template>
