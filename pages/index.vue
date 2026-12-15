@@ -22,10 +22,10 @@
               <AppIcon name="mail" :size="17" />
               <span>Contact the Landsome team</span>
             </a>
-            <NuxtLink class="btn btn-secondary btn-lg" to="/moderation">
-              <AppIcon name="shield-check" :size="17" />
-              <span>Open Moderation Console</span>
-            </NuxtLink>
+            <a class="btn btn-secondary btn-lg" href="#capabilities">
+              <span>How it works</span>
+              <AppIcon name="arrow-right" :size="16" />
+            </a>
           </div>
 
           <div class="hero-metrics">
@@ -103,7 +103,7 @@
       </div>
     </section>
 
-    <section class="container section">
+    <section id="capabilities" class="container section">
       <div class="section-header">
         <span class="eyebrow">Platform Capabilities</span>
         <h2>Clearer land discovery, from first map search to verified contact.</h2>
