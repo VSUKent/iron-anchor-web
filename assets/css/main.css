@@ -191,6 +191,19 @@ p {
   color: var(--color-white);
 }
 
+.btn-brand-soft {
+  background: var(--color-brand-wash);
+  color: var(--color-brand-dark);
+  border-color: var(--color-brand-border);
+  box-shadow: var(--shadow-xs);
+}
+
+.btn-brand-soft:hover:not(:disabled) {
+  background: #dcece5;
+  border-color: var(--color-brand);
+  color: var(--color-brand-dark);
+}
+
 .btn-ink {
   background: var(--color-ink);
   color: var(--color-white);

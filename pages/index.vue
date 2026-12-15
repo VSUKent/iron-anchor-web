@@ -156,7 +156,7 @@
         </div>
 
         <div style="display: flex; flex-wrap: wrap; gap: 0.6rem;">
-          <a class="btn btn-secondary" href="mailto:ironanchor.team@gmail.com?subject=Landsome%20inquiry">
+          <a class="btn btn-brand-soft" href="mailto:ironanchor.team@gmail.com?subject=Landsome%20inquiry">
             <AppIcon name="mail" :size="15" />
             <span>Contact the Landsome team</span>
           </a>
