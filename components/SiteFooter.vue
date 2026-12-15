@@ -17,6 +17,7 @@ const emit = defineEmits<{ manageCookies: [] }>()
       </div>
 
       <nav class="footer-links" aria-label="Legal and privacy">
+        <NuxtLink to="/listings">Browse land</NuxtLink>
         <NuxtLink to="/privacy">Privacy</NuxtLink>
         <NuxtLink to="/terms">Terms</NuxtLink>
         <NuxtLink to="/cookies">Cookies</NuxtLink>

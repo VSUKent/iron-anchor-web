@@ -18,10 +18,10 @@
           </p>
 
           <div class="hero-actions">
-            <a class="btn btn-primary btn-lg" href="mailto:ironanchor.team@gmail.com?subject=Landsome%20inquiry">
-              <AppIcon name="mail" :size="17" />
-              <span>Contact the Landsome team</span>
-            </a>
+            <NuxtLink class="btn btn-primary btn-lg" to="/listings">
+              <AppIcon name="compass" :size="17" />
+              <span>Browse Land</span>
+            </NuxtLink>
             <a class="btn btn-secondary btn-lg" href="#capabilities">
               <span>How it works</span>
               <AppIcon name="arrow-right" :size="16" />
@@ -151,11 +151,15 @@
           <span class="eyebrow">Data Privacy &amp; Compliance</span>
           <h3 style="font-size: 1.2rem;">Transparent policies for every Baybay City user</h3>
           <p class="small">
-            Review how Landsome handles property documents, session storage, and permanent account data deletion.
+            Review how Landsome handles property documents, session storage, and permanent account data deletion, or reach out to our team.
           </p>
         </div>
 
         <div style="display: flex; flex-wrap: wrap; gap: 0.6rem;">
+          <a class="btn btn-brand-soft" href="mailto:ironanchor.team@gmail.com?subject=Landsome%20inquiry">
+            <AppIcon name="mail" :size="15" />
+            <span>Contact the Landsome team</span>
+          </a>
           <NuxtLink class="btn btn-secondary" to="/privacy">Privacy Policy</NuxtLink>
           <NuxtLink class="btn btn-secondary" to="/data-deletion">Data Deletion</NuxtLink>
           <NuxtLink class="btn btn-ghost" to="/terms">

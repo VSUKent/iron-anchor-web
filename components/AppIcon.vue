@@ -18,13 +18,18 @@ export type IconName =
   | 'lock'
   | 'mail'
   | 'map-pin'
+  | 'arrow-left'
   | 'arrow-right'
+  | 'chevron-left'
   | 'chevron-right'
   | 'sliders'
   | 'compass'
   | 'layers'
   | 'phone'
   | 'sparkles'
+  | 'image'
+  | 'columns'
+  | 'maximize'
 
 withDefaults(
   defineProps<{
@@ -129,9 +134,16 @@ withDefaults(
       <path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z" />
       <circle cx="12" cy="10" r="3" />
     </template>
+    <template v-else-if="name === 'arrow-left'">
+      <path d="M19 12H5" />
+      <path d="m12 19-7-7 7-7" />
+    </template>
     <template v-else-if="name === 'arrow-right'">
       <path d="M5 12h14" />
       <path d="m12 5 7 7-7 7" />
+    </template>
+    <template v-else-if="name === 'chevron-left'">
+      <path d="m15 18-6-6 6-6" />
     </template>
     <template v-else-if="name === 'chevron-right'">
       <path d="m9 18 6-6-6-6" />
@@ -161,6 +173,21 @@ withDefaults(
     </template>
     <template v-else-if="name === 'sparkles'">
       <path d="m12 3-1.912 5.813a2 2 0 0 1-1.275 1.275L3 12l5.813 1.912a2 2 0 0 1 1.275 1.275L12 21l1.912-5.813a2 2 0 0 1 1.275-1.275L21 12l-5.813-1.912a2 2 0 0 1-1.275-1.275L12 3Z" />
+    </template>
+    <template v-else-if="name === 'image'">
+      <rect width="18" height="18" x="3" y="3" rx="2" ry="2" />
+      <circle cx="9" cy="9" r="2" />
+      <path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21" />
+    </template>
+    <template v-else-if="name === 'columns'">
+      <rect width="18" height="18" x="3" y="3" rx="2" />
+      <path d="M12 3v18" />
+    </template>
+    <template v-else-if="name === 'maximize'">
+      <path d="M8 3H5a2 2 0 0 0-2 2v3" />
+      <path d="M21 8V5a2 2 0 0 0-2-2h-3" />
+      <path d="M3 16v3a2 2 0 0 0 2 2h3" />
+      <path d="M16 21h3a2 2 0 0 0 2-2v-3" />
     </template>
   </svg>
 </template>

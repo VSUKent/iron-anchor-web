@@ -13,6 +13,7 @@
 
       <div class="nav-links">
         <NuxtLink class="nav-link" to="/">Overview</NuxtLink>
+        <NuxtLink class="nav-link" to="/listings">Browse Land</NuxtLink>
         <NuxtLink class="nav-link" to="/privacy">Privacy</NuxtLink>
         <NuxtLink class="nav-link hide-sm" to="/terms">Terms</NuxtLink>
         <NuxtLink class="nav-link hide-sm" to="/data-deletion">Data Deletion</NuxtLink>

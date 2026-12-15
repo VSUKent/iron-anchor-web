@@ -1,12 +1,13 @@
 import { defineEventHandler, getMethod, getRequestHeaders, getRequestIP, getRequestURL, readRawBody, sendRedirect, setResponseHeader } from 'h3'
 import { ofetch } from 'ofetch'
+import { buildApiUrl } from '../utils/api-url'
 import { matchesApiProxyKey } from '../utils/proxy-key'
 
 const proxyHeader = 'x-code-name-web-proxy-key'
 const apiKeyHeader = 'x-code-name-api-proxy-key'
 const hopByHopHeaders = new Set([
   'connection', 'proxy-connection', 'keep-alive', 'proxy-authenticate', 'proxy-authorization', 'te',
-  'trailer', 'transfer-encoding', 'upgrade', 'host', 'content-length',
+  'trailer', 'transfer-encoding', 'upgrade', 'host', 'content-length', 'content-encoding',
 ])
 const allowedRoutes: Array<{ method: string; pattern: RegExp }> = [
   { method: 'GET', pattern: /^health$/ },
@@ -71,11 +72,7 @@ export default defineEventHandler(async (event) => {
   headers[proxyHeader] = webKey
 
   try {
-    const apiBase = new URL(base)
-    apiBase.pathname = apiBase.pathname.replace(/\/+$/, '')
-    if (!apiBase.pathname.endsWith('/api')) apiBase.pathname += '/api'
-    apiBase.pathname += '/'
-    const targetUrl = new URL(routePath.split('/').map(encodeURIComponent).join('/'), apiBase)
+    const targetUrl = buildApiUrl(base, routePath)
     targetUrl.search = getRequestURL(event).search
     const body = ['GET', 'HEAD'].includes(method) ? undefined : await readRawBody(event, false)
     const response = await ofetch.raw(targetUrl.toString(), { method, headers, body, ignoreResponseError: true, responseType: 'text', redirect: 'manual' })
