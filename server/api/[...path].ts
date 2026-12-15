@@ -7,7 +7,7 @@ const proxyHeader = 'x-code-name-web-proxy-key'
 const apiKeyHeader = 'x-code-name-api-proxy-key'
 const hopByHopHeaders = new Set([
   'connection', 'proxy-connection', 'keep-alive', 'proxy-authenticate', 'proxy-authorization', 'te',
-  'trailer', 'transfer-encoding', 'upgrade', 'host', 'content-length',
+  'trailer', 'transfer-encoding', 'upgrade', 'host', 'content-length', 'content-encoding',
 ])
 const allowedRoutes: Array<{ method: string; pattern: RegExp }> = [
   { method: 'GET', pattern: /^health$/ },
