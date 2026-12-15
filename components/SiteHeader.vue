@@ -10,6 +10,7 @@
           height="38"
         />
       </NuxtLink>
+      <NuxtLink class="nav-link" to="/listings">Browse land</NuxtLink>
     </nav>
   </header>
 </template>

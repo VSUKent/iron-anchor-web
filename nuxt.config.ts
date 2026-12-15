@@ -25,6 +25,9 @@ export default defineNuxtConfig({
     codeNameWebProxyKey: process.env.CODE_NAME_WEB_PROXY_KEY || '',
     codeNameApiProxyKey: process.env.CODE_NAME_API_PROXY_KEY || '',
     vercelEnv: process.env.VERCEL_ENV || '',
+    public: {
+      supabaseUrl: process.env.NUXT_PUBLIC_SUPABASE_URL || 'https://shratujcskhkkxjtskrh.supabase.co',
+    },
   },
   routeRules: {
     '/': { prerender: true },
@@ -32,6 +35,9 @@ export default defineNuxtConfig({
     '/terms': { prerender: true },
     '/cookies': { prerender: true },
     '/data-deletion': { prerender: true },
+    '/listings': { ssr: false },
+    '/listings/**': { ssr: false },
+    '/compare': { ssr: false },
   },
   nitro: { preset: 'vercel' },
   typescript: { strict: true, typeCheck: true },

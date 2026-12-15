@@ -4,8 +4,9 @@
       <div class="container hero-copy">
         <span class="eyebrow">Land, closer to home</span>
         <h1>Find your place in Baybay City.</h1>
-        <p class="lead">Landsome is being built as a local place to discover land for sale or rent, with clearer listing details and community review.</p>
-        <a class="button" href="mailto:ironanchor.team@gmail.com?subject=Landsome%20inquiry">Contact the Landsome team</a>
+        <p class="lead">Discover land for sale or rent in Baybay City, with clearer listing details and community review.</p>
+        <NuxtLink class="button" to="/listings">Browse land</NuxtLink>
+        <a class="button secondary-link" href="mailto:ironanchor.team@gmail.com?subject=Landsome%20inquiry">Contact the Landsome team</a>
       </div>
     </section>
     <section class="container section">
