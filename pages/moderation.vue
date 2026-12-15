@@ -170,20 +170,21 @@ async function sendOtp() {
   }
   authBusy.value = true
   try {
-    const res = await fetch(`${SUPABASE_URL}/auth/v1/otp`, {
+    const redirectTo = `${window.location.origin}/moderation`
+    const res = await fetch(`${SUPABASE_URL}/auth/v1/otp?redirect_to=${encodeURIComponent(redirectTo)}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', apikey: SUPABASE_PUBLISHABLE_KEY },
       body: JSON.stringify({ email: target, create_user: false }),
     })
     const body = await res.json().catch(() => ({}))
     if (!res.ok) {
-      authError.value = body.msg || body.error_description || body.message || 'Could not send login code.'
+      authError.value = body.msg || body.error_description || body.message || 'Could not send sign-in link.'
     } else {
       otpSent.value = true
-      authInfo.value = `We sent a 6-digit login code to ${target}. Check your inbox and enter it below.`
+      authInfo.value = `We sent a sign-in link to ${target}. Open the email and click "Sign in" to enter the Moderation Console automatically.`
     }
   } catch {
-    authError.value = 'Network error while requesting login code.'
+    authError.value = 'Network error while requesting sign-in link.'
   } finally {
     authBusy.value = false
   }
@@ -548,6 +549,50 @@ function listingTitleById(id: string): string {
 }
 
 onMounted(async () => {
+  // 1. Check if returning from a Supabase Magic Sign-In Link (#access_token=...)
+  const hashStr = window.location.hash.startsWith('#') ? window.location.hash.slice(1) : ''
+  const hashParams = new URLSearchParams(hashStr)
+  const queryParams = new URLSearchParams(window.location.search)
+  const linkError = hashParams.get('error_description') || queryParams.get('error_description') || ''
+  const linkToken = hashParams.get('access_token') || queryParams.get('access_token') || ''
+  const linkRefresh = hashParams.get('refresh_token') || queryParams.get('refresh_token') || ''
+
+  if (linkError) {
+    authError.value = linkError
+    window.history.replaceState(null, '', window.location.pathname)
+    return
+  }
+
+  if (linkToken) {
+    authBusy.value = true
+    try {
+      const userRes = await fetch(`${SUPABASE_URL}/auth/v1/user`, {
+        headers: {
+          apikey: SUPABASE_PUBLISHABLE_KEY,
+          Authorization: `Bearer ${linkToken}`,
+          Accept: 'application/json',
+        },
+      })
+      const userObj = await userRes.json().catch(() => ({}))
+      if (!userRes.ok || !userObj?.id) {
+        authError.value = 'This sign-in link expired or is invalid. Request a fresh link below.'
+      } else {
+        await establishSession({
+          access_token: linkToken,
+          refresh_token: linkRefresh,
+          user: userObj,
+        })
+      }
+    } catch {
+      authError.value = 'Network error completing sign-in link.'
+    } finally {
+      window.history.replaceState(null, '', window.location.pathname)
+      authBusy.value = false
+    }
+    return
+  }
+
+  // 2. Otherwise restore existing browser session if present
   try {
     const raw = sessionStorage.getItem(SESSION_KEY)
     if (raw) {
@@ -584,7 +629,7 @@ onMounted(async () => {
     <div v-if="!session" class="card" style="max-width: 30rem; margin-top: 1.5rem;">
       <div style="display: flex; gap: 0.5rem; margin-bottom: 1rem;">
         <button type="button" :style="authMode === 'otp' ? 'font-weight: 700;' : 'opacity: 0.7;'" @click="authMode = 'otp'">
-          Email Code (Works with Google accounts)
+          Magic Link (Works with Google accounts)
         </button>
         <button type="button" :style="authMode === 'password' ? 'font-weight: 700;' : 'opacity: 0.7;'" @click="authMode = 'password'">
           Password
@@ -594,19 +639,26 @@ onMounted(async () => {
       <p v-if="authError" style="color: var(--color-danger); margin-bottom: 0.75rem;">{{ authError }}</p>
       <p v-if="authInfo" class="legal-note" style="margin-bottom: 0.75rem;">{{ authInfo }}</p>
 
-      <form v-if="authMode === 'otp'" @submit.prevent="otpSent ? verifyOtp() : sendOtp()" style="display: grid; gap: 0.85rem;">
+      <form v-if="authMode === 'otp'" @submit.prevent="otpCode.trim().length >= 6 ? verifyOtp() : sendOtp()" style="display: grid; gap: 0.85rem;">
         <label style="display: grid; gap: 0.35rem;">
           <span>Moderator email</span>
           <input v-model="email" type="email" required placeholder="name@gmail.com" style="padding: 0.65rem 0.85rem; border: 1px solid var(--color-line); border-radius: var(--radius-sm);" />
         </label>
-        <label v-if="otpSent" style="display: grid; gap: 0.35rem;">
-          <span>6-digit login code</span>
-          <input v-model="otpCode" type="text" inputmode="numeric" maxlength="8" required placeholder="123456" style="padding: 0.65rem 0.85rem; border: 1px solid var(--color-line); border-radius: var(--radius-sm);" />
-        </label>
-        <button type="submit" :disabled="authBusy">
-          {{ authBusy ? 'Please wait...' : otpSent ? 'Verify code & sign in' : 'Send login code' }}
+        <button v-if="!otpSent" type="submit" :disabled="authBusy">
+          {{ authBusy ? 'Sending sign-in link...' : 'Send magic sign-in link' }}
         </button>
-        <button v-if="otpSent" type="button" @click="sendOtp" :disabled="authBusy">Resend code</button>
+        <template v-else>
+          <button type="button" @click="sendOtp" :disabled="authBusy">Resend sign-in link</button>
+          <details style="margin-top: 0.25rem;">
+            <summary class="small" style="cursor: pointer;">Have a 6-digit code instead?</summary>
+            <div style="display: grid; gap: 0.6rem; margin-top: 0.6rem;">
+              <input v-model="otpCode" type="text" inputmode="numeric" maxlength="8" placeholder="123456" style="padding: 0.65rem 0.85rem; border: 1px solid var(--color-line); border-radius: var(--radius-sm);" />
+              <button type="submit" :disabled="authBusy || otpCode.trim().length < 6">
+                {{ authBusy ? 'Verifying...' : 'Verify code & sign in' }}
+              </button>
+            </div>
+          </details>
+        </template>
       </form>
 
       <form v-else @submit.prevent="signInWithPassword()" style="display: grid; gap: 0.85rem;">
