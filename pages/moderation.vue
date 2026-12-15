@@ -88,6 +88,17 @@ const teamUsers = ref<TeamUserRow[]>([])
 const noteDrafts = ref<Record<string, string>>({})
 const reportNoteDrafts = ref<Record<string, string>>({})
 
+interface DocumentPreviewState {
+  listingTitle: string
+  documentType: string
+  storagePath: string
+  url: string
+  isPdf: boolean
+  isLoading: boolean
+  error: string
+}
+const previewDoc = ref<DocumentPreviewState | null>(null)
+
 const isModerator = computed(() => {
   const roles = session.value?.roles ?? []
   return roles.includes('moderator') || roles.includes('administrator') || roles.includes('system_administrator')
@@ -331,10 +342,20 @@ async function refreshDashboard() {
   }
 }
 
-async function openSignedDocument(storagePath: string) {
+async function openSignedDocument(doc: ListingDocumentRow, listingTitle: string) {
   errorMsg.value = ''
+  const isPdf = doc.storage_path.toLowerCase().endsWith('.pdf')
+  previewDoc.value = {
+    listingTitle,
+    documentType: doc.document_type,
+    storagePath: doc.storage_path,
+    url: '',
+    isPdf,
+    isLoading: true,
+    error: '',
+  }
   try {
-    const encodedPath = storagePath
+    const encodedPath = doc.storage_path
       .split('/')
       .map((part) => encodeURIComponent(part))
       .join('/')
@@ -344,16 +365,40 @@ async function openSignedDocument(storagePath: string) {
       body: JSON.stringify({ expiresIn: 300 }),
     })
     const body = await res.json().catch(() => ({}))
-    if (!res.ok || !body.signedURL) {
-      errorMsg.value = body.message || body.error || 'Could not generate a signed document URL.'
+    const rawSigned = String(body.signedURL || body.signedUrl || '')
+    if (!res.ok || !rawSigned) {
+      const msg = body.message || body.error || 'Could not generate a signed document URL.'
+      if (previewDoc.value) {
+        previewDoc.value = { ...previewDoc.value, isLoading: false, error: msg }
+      }
+      errorMsg.value = msg
       return
     }
-    const url = body.signedURL.startsWith('http')
-      ? body.signedURL
-      : `${SUPABASE_URL}/storage/v1${body.signedURL.startsWith('/') ? '' : '/'}${body.signedURL}`
-    window.open(url, '_blank', 'noopener,noreferrer')
+    const url = rawSigned.startsWith('http')
+      ? rawSigned
+      : `${SUPABASE_URL}/storage/v1${rawSigned.startsWith('/') ? '' : '/'}${rawSigned}`
+    if (previewDoc.value) {
+      previewDoc.value = { ...previewDoc.value, url, isLoading: false, error: '' }
+    }
   } catch {
-    errorMsg.value = 'Network error opening private document.'
+    const msg = 'Network error opening private document.'
+    if (previewDoc.value) {
+      previewDoc.value = { ...previewDoc.value, isLoading: false, error: msg }
+    }
+    errorMsg.value = msg
+  }
+}
+
+function closeDocumentPreview() {
+  previewDoc.value = null
+}
+
+function onPreviewImageError() {
+  if (previewDoc.value) {
+    previewDoc.value = {
+      ...previewDoc.value,
+      error: 'Could not render preview inline. Use "Open in new tab" above to view or download the file.',
+    }
   }
 }
 
@@ -752,9 +797,9 @@ onMounted(async () => {
                 v-for="doc in item.documents"
                 :key="doc.listing_document_uuid"
                 type="button"
-                @click="openSignedDocument(doc.storage_path)"
+                @click="openSignedDocument(doc, item.title)"
               >
-                Open {{ doc.document_type }} (private link)
+                View {{ doc.document_type }}
               </button>
             </div>
           </div>
@@ -862,6 +907,64 @@ onMounted(async () => {
             </button>
           </div>
         </article>
+      </div>
+    </div>
+
+    <!-- Inline Supporting Document Preview Modal -->
+    <div
+      v-if="previewDoc"
+      role="dialog"
+      aria-modal="true"
+      :aria-label="`Document preview: ${previewDoc.documentType}`"
+      style="position: fixed; inset: 0; z-index: 1000; background: rgba(15, 23, 20, 0.72); display: flex; align-items: center; justify-content: center; padding: 1rem;"
+      @click.self="closeDocumentPreview"
+    >
+      <div
+        class="card"
+        style="width: min(56rem, 100%); max-height: 90vh; overflow: auto; display: grid; gap: 0.9rem; background: var(--color-surface, #ffffff);"
+      >
+        <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; flex-wrap: wrap;">
+          <div>
+            <h2 style="margin: 0; font-size: 1.15rem;">{{ previewDoc.documentType }}</h2>
+            <p class="small" style="margin: 0.2rem 0 0;">Listing: {{ previewDoc.listingTitle }}</p>
+          </div>
+          <div style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
+            <a
+              v-if="previewDoc.url"
+              class="button"
+              :href="previewDoc.url"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              Open in new tab
+            </a>
+            <button type="button" @click="closeDocumentPreview">Close</button>
+          </div>
+        </div>
+
+        <p v-if="previewDoc.isLoading" class="small" style="margin: 1rem 0;">Generating private signed preview...</p>
+        <p v-else-if="previewDoc.error" style="color: var(--color-danger); margin: 0.5rem 0;">{{ previewDoc.error }}</p>
+
+        <div
+          v-if="previewDoc.url && !previewDoc.isLoading && !previewDoc.error"
+          style="background: var(--color-surface-muted, #f6f4ee); border: 1px solid var(--color-line); border-radius: var(--radius-sm); padding: 0.5rem;"
+        >
+          <iframe
+            v-if="previewDoc.isPdf"
+            :src="previewDoc.url"
+            :title="previewDoc.documentType"
+            style="width: 100%; height: 70vh; border: 0; background: #ffffff; border-radius: var(--radius-sm);"
+          />
+          <img
+            v-else
+            :src="previewDoc.url"
+            :alt="`${previewDoc.documentType} for ${previewDoc.listingTitle}`"
+            style="max-width: 100%; max-height: 70vh; object-fit: contain; display: block; margin: 0 auto; border-radius: var(--radius-sm);"
+            @error="onPreviewImageError"
+          />
+        </div>
+
+        <p class="small" style="margin: 0;">Private signed link expires in 5 minutes.</p>
       </div>
     </div>
   </section>
