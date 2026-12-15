@@ -1,8 +1,8 @@
 <script setup lang="ts">
 const status = ref<'confirmed' | 'error'>('confirmed')
-const headline = ref('Email confirmed!')
+const headline = ref('Email confirmed')
 const message = ref(
-  'Your Landsome account email has been verified. You can now return to the Landsome Android app and log in with your email and password.'
+  'Your Landsome account email has been verified. You can now return to the Landsome Android app and log in with your email and password.',
 )
 
 onMounted(() => {
@@ -25,32 +25,33 @@ onMounted(() => {
 </script>
 
 <template>
-  <section class="container legal">
-    <h1>{{ headline }}</h1>
-    <p class="lead">Landsome account verification for Baybay City land buyers, renters, and landowners.</p>
+  <main class="container auth-shell">
+    <section class="auth-card">
+      <div style="display: grid; gap: 0.75rem;">
+        <span :class="['auth-status-icon', status === 'confirmed' ? 'brand' : 'danger']">
+          <AppIcon :name="status === 'confirmed' ? 'check-circle' : 'alert-triangle'" :size="24" />
+        </span>
+        <div>
+          <h1 style="font-size: 1.55rem;">{{ headline }}</h1>
+          <p class="small" style="margin-top: 0.3rem;">
+            Landsome account verification for Baybay City land buyers, renters, and landowners.
+          </p>
+        </div>
+      </div>
 
-    <div class="card" style="max-width: 32rem; margin-top: 1.5rem;">
-      <p
-        v-if="status === 'confirmed'"
-        class="legal-note"
-        style="margin-bottom: 1rem;"
-      >
-        {{ message }}
-      </p>
-      <p
-        v-else
-        style="color: var(--color-danger); margin-bottom: 1rem;"
-      >
-        {{ message }}
-      </p>
+      <div :class="['alert', status === 'confirmed' ? 'alert-success' : 'alert-danger']">
+        <AppIcon class="alert-icon" :name="status === 'confirmed' ? 'check-circle' : 'alert-triangle'" :size="18" />
+        <span>{{ message }}</span>
+      </div>
 
-      <p style="font-size: 0.95rem; opacity: 0.85; margin-bottom: 1.25rem;">
+      <p class="small">
         You can safely close this browser tab and open the Landsome app on your phone.
       </p>
 
-      <NuxtLink to="/" class="button">
-        Back to Landsome home
+      <NuxtLink to="/" class="btn btn-primary btn-full">
+        <span>Back to Landsome home</span>
+        <AppIcon name="arrow-right" :size="15" />
       </NuxtLink>
-    </div>
-  </section>
+    </section>
+  </main>
 </template>

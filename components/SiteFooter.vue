@@ -5,14 +5,27 @@ const emit = defineEmits<{ manageCookies: [] }>()
 <template>
   <footer class="site-footer">
     <div class="container footer-row">
+      <div class="footer-brand">
+        <img
+          class="footer-lockup"
+          src="/landsome-lockup-reversed.svg"
+          alt="Landsome"
+          width="136"
+          height="30"
+        />
+        <span class="copyright">© {{ new Date().getFullYear() }} Landsome · Baybay City, Leyte. All rights reserved.</span>
+      </div>
+
       <nav class="footer-links" aria-label="Legal and privacy">
         <NuxtLink to="/privacy">Privacy</NuxtLink>
         <NuxtLink to="/terms">Terms</NuxtLink>
         <NuxtLink to="/cookies">Cookies</NuxtLink>
         <NuxtLink to="/data-deletion">Data deletion</NuxtLink>
-        <button class="secondary" type="button" @click="emit('manageCookies')">Manage cookies</button>
+        <NuxtLink to="/moderation">Moderation</NuxtLink>
+        <button class="footer-cookie-btn" type="button" @click="emit('manageCookies')">
+          Manage cookies
+        </button>
       </nav>
-      <span class="copyright">© {{ new Date().getFullYear() }} Landsome. All rights reserved.</span>
     </div>
   </footer>
 </template>
