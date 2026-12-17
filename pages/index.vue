@@ -1,3 +1,24 @@
+<script setup lang="ts">
+const DEMO_VIDEO_ID = 'j2aEtkL8ri4'
+const DEMO_VIDEO_TITLE = 'Landsome — Verified Land & Property Marketplace in Baybay City'
+
+const isDemoPlaying = ref(false)
+
+function handleWatchDemo() {
+  isDemoPlaying.value = true
+
+  if (typeof window === 'undefined') return
+  const showcase = document.getElementById('demo-showcase')
+  if (!showcase) return
+
+  const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  showcase.scrollIntoView({
+    behavior: prefersReducedMotion ? 'auto' : 'smooth',
+    block: 'center',
+  })
+}
+</script>
+
 <template>
   <main>
     <section class="hero">
@@ -22,10 +43,10 @@
               <AppIcon name="compass" :size="17" />
               <span>Browse Land</span>
             </NuxtLink>
-            <a class="btn btn-secondary btn-lg" href="#capabilities">
-              <span>How it works</span>
-              <AppIcon name="arrow-right" :size="16" />
-            </a>
+            <button class="btn btn-secondary btn-lg" type="button" @click="handleWatchDemo">
+              <AppIcon name="play" :size="15" />
+              <span>Watch Demo</span>
+            </button>
           </div>
 
           <div class="hero-metrics">
@@ -102,6 +123,12 @@
         </aside>
       </div>
     </section>
+
+    <VideoShowcase
+      v-model:playing="isDemoPlaying"
+      :video-id="DEMO_VIDEO_ID"
+      :title="DEMO_VIDEO_TITLE"
+    />
 
     <section id="capabilities" class="container section">
       <div class="section-header">

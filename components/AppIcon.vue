@@ -30,6 +30,7 @@ export type IconName =
   | 'image'
   | 'columns'
   | 'maximize'
+  | 'play'
 
 withDefaults(
   defineProps<{
@@ -188,6 +189,9 @@ withDefaults(
       <path d="M21 8V5a2 2 0 0 0-2-2h-3" />
       <path d="M3 16v3a2 2 0 0 0 2 2h3" />
       <path d="M16 21h3a2 2 0 0 0 2-2v-3" />
+    </template>
+    <template v-else-if="name === 'play'">
+      <polygon points="6 4 20 12 6 20 6 4" />
     </template>
   </svg>
 </template>
